@@ -16,7 +16,7 @@ import { describe, it, expect, beforeAll } from "vitest";
 import { readFileSync } from "node:fs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { SERVER_NAME, SERVER_VERSION, TRAFFIC_METRICS, createServer } from "../server.js";
+import { SERVER_NAME, SERVER_VERSION, createServer } from "../server.js";
 
 type ListedToolProperty = {
   description?: string;
@@ -197,20 +197,34 @@ describe("descriptions carry the claims the README makes", () => {
     );
   });
 
-  it("yt_traffic_sources metrics description lists every metric in its advertised enum", () => {
+  // Return every enum value advertised by a metrics property that is not named
+  // as a whole word in that property's description.
+  const undocumentedMetrics = (prop: ListedToolProperty | undefined): string[] => {
+    const enumValues = prop?.items?.enum ?? [];
+    const description = prop?.description ?? "";
+    return enumValues.filter((metric) => !new RegExp(`\\b${metric}\\b`).test(description));
+  };
+
+  it("yt_traffic_sources advertises the API-supported metrics enum and documents every member", () => {
     const metricsSchema = byName("yt_traffic_sources").inputSchema?.properties?.metrics;
-    expect(metricsSchema?.items?.enum).toEqual([...TRAFFIC_METRICS]);
     expect(metricsSchema?.items?.enum).toEqual([
       "views",
       "engagedViews",
       "estimatedMinutesWatched",
     ]);
     expect(metricsSchema?.default).toEqual(["views", "estimatedMinutesWatched"]);
-    expect(metricsSchema?.description).toBe(
-      "The traffic-source report supports only views, engagedViews, and estimatedMinutesWatched.",
-    );
-    for (const metric of metricsSchema?.items?.enum ?? []) {
-      expect(metricsSchema?.description).toContain(metric);
-    }
+    expect(undocumentedMetrics(metricsSchema)).toEqual([]);
+  });
+
+  it("must-fail control: the metrics-description check catches an omitted enum member", () => {
+    // Reproduces the pre-fix contradiction from #12: the enum offered
+    // engagedViews while the description listed only views and watch time.
+    const metricsSchema = byName("yt_traffic_sources").inputSchema?.properties?.metrics;
+    const staleDescription: ListedToolProperty = {
+      ...metricsSchema,
+      description:
+        "The traffic-source report supports only views and estimatedMinutesWatched.",
+    };
+    expect(undocumentedMetrics(staleDescription)).toEqual(["engagedViews"]);
   });
 });

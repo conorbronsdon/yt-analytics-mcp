@@ -197,7 +197,15 @@ export const CORE_METRICS = [
   "shares",
 ] as const;
 
-/** Metrics the traffic-source report supports. Narrower than CORE_METRICS. */
+/**
+ * Metrics the video traffic-source report (`insightTrafficSourceType`) supports.
+ *
+ * Narrower than CORE_METRICS: per the YouTube Analytics API v2 Channel Reports
+ * table (Video reports → Traffic sources), this report supports exactly
+ * `engagedViews`, `views`, and `estimatedMinutesWatched` (`engagedViews` was
+ * added alongside `views` in all reports on 2025-04-30 per the API revision
+ * history).
+ */
 export const TRAFFIC_METRICS = [
   "views",
   "engagedViews",
