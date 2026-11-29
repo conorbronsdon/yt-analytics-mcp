@@ -319,6 +319,18 @@ describe("yt_traffic_sources", () => {
     await call("yt_traffic_sources", { ...WINDOW, metrics: ["views", "engagedViews"] });
     expect(fake.reportCalls[0].metrics).toEqual(["views", "engagedViews"]);
   });
+
+  it("accepts engagedViews alone and appends views for sorting and share calculation", async () => {
+    await call("yt_traffic_sources", { ...WINDOW, metrics: ["engagedViews"] });
+    expect(fake.reportCalls[0].metrics).toEqual(["engagedViews", "views"]);
+    expect(fake.reportCalls[0].sort).toBe("-views");
+  });
+
+  it("must-fail leg: rejects metrics outside TRAFFIC_METRICS at the schema boundary", async () => {
+    const res = await call("yt_traffic_sources", { ...WINDOW, metrics: ["likes"] });
+    expect(res.isError).toBe(true);
+    expect(fake.reportCalls).toEqual([]);
+  });
 });
 
 describe("yt_top_videos", () => {

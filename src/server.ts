@@ -482,7 +482,7 @@ export function createServer(
     {
       title: "Where views came from",
       description:
-        "Break views and watch time down by how viewers arrived: YouTube search, " +
+        "Break views, engaged views, and watch time down by how viewers arrived: YouTube search, " +
         "suggested/related video, channel page, playlist, external sites, " +
         "notifications, subscriptions feed, Shorts feed, end screens, and so on. The " +
         "single most useful diagnostic for 'why did this take off' or 'why did it " +
@@ -501,7 +501,7 @@ export function createServer(
           .optional()
           .default(["views", "estimatedMinutesWatched"])
           .describe(
-            "The traffic-source report supports only views and estimatedMinutesWatched.",
+            "The traffic-source report supports only views, engagedViews, and estimatedMinutesWatched.",
           ),
       },
       annotations: buildAnnotations("Where views came from"),

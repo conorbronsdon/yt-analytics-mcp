@@ -16,11 +16,22 @@ import { describe, it, expect, beforeAll } from "vitest";
 import { readFileSync } from "node:fs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { SERVER_NAME, SERVER_VERSION, createServer } from "../server.js";
+import { SERVER_NAME, SERVER_VERSION, TRAFFIC_METRICS, createServer } from "../server.js";
+
+type ListedToolProperty = {
+  description?: string;
+  default?: unknown;
+  items?: {
+    enum?: string[];
+  };
+};
 
 type ListedTool = {
   name: string;
   description?: string;
+  inputSchema?: {
+    properties?: Record<string, ListedToolProperty>;
+  };
   annotations?: {
     title?: string;
     readOnlyHint?: boolean;
@@ -184,5 +195,22 @@ describe("descriptions carry the claims the README makes", () => {
     expect(byName("yt_audience_retention").description).toMatch(
       /accepts a list but silently reports only the first/,
     );
+  });
+
+  it("yt_traffic_sources metrics description lists every metric in its advertised enum", () => {
+    const metricsSchema = byName("yt_traffic_sources").inputSchema?.properties?.metrics;
+    expect(metricsSchema?.items?.enum).toEqual([...TRAFFIC_METRICS]);
+    expect(metricsSchema?.items?.enum).toEqual([
+      "views",
+      "engagedViews",
+      "estimatedMinutesWatched",
+    ]);
+    expect(metricsSchema?.default).toEqual(["views", "estimatedMinutesWatched"]);
+    expect(metricsSchema?.description).toBe(
+      "The traffic-source report supports only views, engagedViews, and estimatedMinutesWatched.",
+    );
+    for (const metric of metricsSchema?.items?.enum ?? []) {
+      expect(metricsSchema?.description).toContain(metric);
+    }
   });
 });
