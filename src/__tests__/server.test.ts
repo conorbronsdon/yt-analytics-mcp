@@ -319,6 +319,49 @@ describe("yt_traffic_sources", () => {
     await call("yt_traffic_sources", { ...WINDOW, metrics: ["views", "engagedViews"] });
     expect(fake.reportCalls[0].metrics).toEqual(["views", "engagedViews"]);
   });
+
+  it("accepts engagedViews alone, returns it on each row, and computes shares from views", async () => {
+    fake.reportResponses = [
+      {
+        columnHeaders: [
+          { name: "insightTrafficSourceType" },
+          { name: "engagedViews" },
+          { name: "views" },
+        ],
+        rows: [
+          ["SHORTS", 250, 800],
+          ["YT_SEARCH", 180, 200],
+        ],
+      },
+    ];
+    const out = parse(
+      await call("yt_traffic_sources", { ...WINDOW, metrics: ["engagedViews"] }),
+    );
+    expect(fake.reportCalls[0].metrics).toEqual(["engagedViews", "views"]);
+    expect(fake.reportCalls[0].sort).toBe("-views");
+    expect(out.totalViews).toBe(1000);
+    expect(out.computedFields).toEqual(["shareOfViews", "totalViews"]);
+    expect(out.rows).toEqual([
+      {
+        insightTrafficSourceType: "SHORTS",
+        engagedViews: 250,
+        views: 800,
+        shareOfViews: 0.8,
+      },
+      {
+        insightTrafficSourceType: "YT_SEARCH",
+        engagedViews: 180,
+        views: 200,
+        shareOfViews: 0.2,
+      },
+    ]);
+  });
+
+  it("must-fail leg: rejects metrics outside TRAFFIC_METRICS at the schema boundary", async () => {
+    const res = await call("yt_traffic_sources", { ...WINDOW, metrics: ["likes"] });
+    expect(res.isError).toBe(true);
+    expect(fake.reportCalls).toEqual([]);
+  });
 });
 
 describe("yt_top_videos", () => {

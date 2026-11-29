@@ -18,9 +18,20 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { SERVER_NAME, SERVER_VERSION, createServer } from "../server.js";
 
+type ListedToolProperty = {
+  description?: string;
+  default?: unknown;
+  items?: {
+    enum?: string[];
+  };
+};
+
 type ListedTool = {
   name: string;
   description?: string;
+  inputSchema?: {
+    properties?: Record<string, ListedToolProperty>;
+  };
   annotations?: {
     title?: string;
     readOnlyHint?: boolean;
@@ -184,5 +195,36 @@ describe("descriptions carry the claims the README makes", () => {
     expect(byName("yt_audience_retention").description).toMatch(
       /accepts a list but silently reports only the first/,
     );
+  });
+
+  // Return every enum value advertised by a metrics property that is not named
+  // as a whole word in that property's description.
+  const undocumentedMetrics = (prop: ListedToolProperty | undefined): string[] => {
+    const enumValues = prop?.items?.enum ?? [];
+    const description = prop?.description ?? "";
+    return enumValues.filter((metric) => !new RegExp(`\\b${metric}\\b`).test(description));
+  };
+
+  it("yt_traffic_sources advertises the API-supported metrics enum and documents every member", () => {
+    const metricsSchema = byName("yt_traffic_sources").inputSchema?.properties?.metrics;
+    expect(metricsSchema?.items?.enum).toEqual([
+      "views",
+      "engagedViews",
+      "estimatedMinutesWatched",
+    ]);
+    expect(metricsSchema?.default).toEqual(["views", "estimatedMinutesWatched"]);
+    expect(undocumentedMetrics(metricsSchema)).toEqual([]);
+  });
+
+  it("must-fail control: the metrics-description check catches an omitted enum member", () => {
+    // Reproduces the pre-fix contradiction from #12: the enum offered
+    // engagedViews while the description listed only views and watch time.
+    const metricsSchema = byName("yt_traffic_sources").inputSchema?.properties?.metrics;
+    const staleDescription: ListedToolProperty = {
+      ...metricsSchema,
+      description:
+        "The traffic-source report supports only views and estimatedMinutesWatched.",
+    };
+    expect(undocumentedMetrics(staleDescription)).toEqual(["engagedViews"]);
   });
 });

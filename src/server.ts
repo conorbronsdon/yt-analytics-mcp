@@ -197,7 +197,15 @@ export const CORE_METRICS = [
   "shares",
 ] as const;
 
-/** Metrics the traffic-source report supports. Narrower than CORE_METRICS. */
+/**
+ * Metrics the video traffic-source report (`insightTrafficSourceType`) supports.
+ *
+ * Narrower than CORE_METRICS: per the YouTube Analytics API v2 Channel Reports
+ * table (Video reports → Traffic sources), this report supports exactly
+ * `engagedViews`, `views`, and `estimatedMinutesWatched` (`engagedViews` was
+ * added alongside `views` in all reports on 2025-04-30 per the API revision
+ * history).
+ */
 export const TRAFFIC_METRICS = [
   "views",
   "engagedViews",
@@ -482,7 +490,7 @@ export function createServer(
     {
       title: "Where views came from",
       description:
-        "Break views and watch time down by how viewers arrived: YouTube search, " +
+        "Break views, engaged views, and watch time down by how viewers arrived: YouTube search, " +
         "suggested/related video, channel page, playlist, external sites, " +
         "notifications, subscriptions feed, Shorts feed, end screens, and so on. The " +
         "single most useful diagnostic for 'why did this take off' or 'why did it " +
@@ -501,7 +509,7 @@ export function createServer(
           .optional()
           .default(["views", "estimatedMinutesWatched"])
           .describe(
-            "The traffic-source report supports only views and estimatedMinutesWatched.",
+            "The traffic-source report supports only views, engagedViews, and estimatedMinutesWatched.",
           ),
       },
       annotations: buildAnnotations("Where views came from"),
