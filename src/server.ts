@@ -288,12 +288,20 @@ const TITLE_QUOTA_NOTE =
 /** How the default credential location is shown in setup errors. */
 const DEFAULT_CREDENTIAL_DISPLAY = "~/.config/gws/youtube_credentials.json";
 
+export interface ServerOptions {
+  /** Opt-in local agent feedback (stdio only). Runs before any tool registers; see agent-feedback.ts. */
+  beforeRegistration?: (server: McpServer) => void;
+}
+
 export function createServer(
   client: YouTubeClient | null,
   hasDataScope = false,
   credentialPath: string = DEFAULT_CREDENTIAL_DISPLAY,
+  options: ServerOptions = {},
 ): McpServer {
   const server = new McpServer({ name: SERVER_NAME, version: SERVER_VERSION });
+  // Before any registration, so every tool gains `intent`.
+  options.beforeRegistration?.(server);
 
   /** Resolve the client or raise a per-tool setup error if none is configured. */
   function need(): YouTubeClient {
