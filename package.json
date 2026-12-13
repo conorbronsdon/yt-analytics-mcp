@@ -1,6 +1,6 @@
 {
   "name": "@conorbronsdon/yt-analytics-mcp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "MCP server for the YouTube Analytics API — owner-side channel, video and playlist analytics for AI agents: watch time, traffic sources, audience retention, podcast-series metrics, and episode-over-episode comparison. Read-only.",
   "type": "module",
   "bin": {

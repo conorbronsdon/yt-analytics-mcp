@@ -19,7 +19,7 @@ import type {
 
 const ANALYTICS_BASE = "https://youtubeanalytics.googleapis.com/v2/reports";
 const DATA_BASE = "https://www.googleapis.com/youtube/v3";
-const VERSION = "0.1.0";
+const VERSION = "0.2.0";
 
 /** The API's own cap on a `videos.list` id batch. */
 export const DATA_API_BATCH_SIZE = 50;

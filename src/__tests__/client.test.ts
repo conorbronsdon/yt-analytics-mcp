@@ -175,7 +175,7 @@ describe("request headers", () => {
     const init = fetchMock.mock.calls[0][1] as RequestInit;
     const headers = init.headers as Record<string, string>;
     expect(headers.Authorization).toBe("Bearer tok");
-    expect(headers["User-Agent"]).toBe("yt-analytics-mcp/0.1.0");
+    expect(headers["User-Agent"]).toBe("yt-analytics-mcp/0.2.0");
     // No method means GET. There is no write path in this client at all.
     expect(init.method).toBeUndefined();
   });

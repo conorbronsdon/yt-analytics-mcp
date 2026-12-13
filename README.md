@@ -38,7 +38,7 @@ Nine tools. Every one is a read. (The opt-in [agent feedback](#agent-feedback-op
 
 ### Side effects: there are none
 
-(With the opt-in agent feedback setting on, `send_feedback` and the call log write to a local folder, never to YouTube. Off by default.)
+By default, none. With the opt-in agent feedback setting on, `send_feedback` and the call log write to a local folder, never to YouTube.
 
 Every analytics tool is `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`. All four hints are stated explicitly on all nine tools rather than left to defaults, because MCP's `destructiveHint` **defaults to true** — an omitted hint tells a client to raise a delete-grade consent prompt for reading a view count.
 
@@ -195,7 +195,7 @@ These are separate credential families, not one login. Workspace authenticates w
 
 ## Agent feedback (opt-in)
 
-Set `YT_ANALYTICS_AGENT_FEEDBACK=1` to let the agents using this server report what's broken. It adds a `send_feedback` tool and an optional `intent` field on every tool, and logs each call's tool name, intent, outcome and duration to owner-only files in `~/.yt-analytics-mcp/feedback/`. Arguments, results and YouTube data are never logged, and nothing leaves your machine. Off by default; with it off the nine tools and their schemas are unchanged. See [docs/agent-feedback.md](docs/agent-feedback.md).
+Set `YT_ANALYTICS_AGENT_FEEDBACK=1` to let the agents using this server report what's broken. It adds a `send_feedback` tool and an optional `intent` field on every other tool, and logs each call's tool name, intent, outcome and duration to files in `~/.yt-analytics-mcp/feedback/` (`send_feedback` writes only its report, with no call-log line). The files are owner-only on macOS and Linux; on Windows they inherit the folder's access rules. Arguments, results and YouTube data are never logged, and nothing leaves your machine, but an agent-written intent or report can still contain user content, so review the files before sharing them. Off by default; with it off the nine tools and their schemas are unchanged. See [docs/agent-feedback.md](docs/agent-feedback.md).
 
 ## Development
 
