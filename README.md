@@ -22,7 +22,7 @@ It was built to run analytics for a podcast, which is why the playlist tooling i
 
 ## Tools
 
-Nine tools. Every one is a read.
+Nine tools. Every one is a read. (The opt-in [agent feedback](#agent-feedback-opt-in) setting adds a tenth, `send_feedback`, which writes only to a local file.)
 
 | Tool | What it returns | API |
 |------|-----------------|-----|
@@ -165,7 +165,7 @@ Read these. Several of them are things competing servers claim to do and cannot.
 
 Worth stating plainly, since an agent reading your analytics is exactly the case these rules were written for.
 
-**Storage.** This server stores nothing. No cache, no database, no history file; responses go to the caller and are gone. YouTube's Developer Policies (§III.E.4.b) do permit storing Analytics API data long-term, so a future caching layer would not be prohibited — but the 30-day cap in §III.E.4.c/d applies to other data classes, and holding nothing keeps the question from arising.
+**Storage.** This server stores no YouTube data. No cache, no database, no history file; responses go to the caller and are gone. YouTube's Developer Policies (§III.E.4.b) do permit storing Analytics API data long-term, so a future caching layer would not be prohibited — but the 30-day cap in §III.E.4.c/d applies to other data classes, and holding nothing keeps the question from arising.
 
 **Derived metrics.** §III.E.4.h prohibits replacing API Data with independently calculated substitutes or using it to create new metrics. This server computes only plain arithmetic over YouTube's own numbers — running sums, a part-of-total share, a day difference — never a score, index, or composite rating. Every response that contains a computed value lists those fields under `computedFields` and returns the API's own values beside them, so nothing this server calculated can be mistaken for something YouTube reported. If you extend it, keep that line.
 
@@ -190,6 +190,10 @@ Nothing else fills this slot well, which is why this exists — but be precise a
 | BigQuery | [googleapis/mcp-toolbox](https://github.com/googleapis/mcp-toolbox) — Google's own |
 
 These are separate credential families, not one login. Workspace authenticates with `gws auth login`, Search Console with a `webmasters` OAuth credential, GA4 with Application Default Credentials scoped `analytics.readonly`, and this one with a `yt-analytics.readonly` OAuth credential. Nothing here shares a token with anything else.
+
+## Agent feedback (opt-in)
+
+Set `YT_ANALYTICS_AGENT_FEEDBACK=1` to let the agents using this server report what's broken. It adds a `send_feedback` tool and an optional `intent` field on every tool, and logs each call's tool name, intent, outcome and duration to owner-only files in `~/.yt-analytics-mcp/feedback/`. Arguments, results and YouTube data are never logged, and nothing leaves your machine. Off by default; with it off the nine tools and their schemas are unchanged. See [docs/agent-feedback.md](docs/agent-feedback.md).
 
 ## Development
 
