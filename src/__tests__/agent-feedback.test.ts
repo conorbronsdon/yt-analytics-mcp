@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { appendFileSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -197,6 +197,23 @@ describe("agent feedback when enabled", () => {
         expect(statSync(join(dir, FEEDBACK_FILE)).mode & 0o777).toBe(0o600);
       }
       expect(new FeedbackLog(dir).read(FEEDBACK_FILE, 50)).toMatchObject([{ category: "confusing_output" }]);
+    } finally { await c.close(); }
+  });
+
+  it.skipIf(process.platform === "win32")("refuses a symlinked directory and says not to retry", async () => {
+    const root = mkdtempSync(join(tmpdir(), "example-feedback-link-"));
+    dirs.push(root);
+    const target = join(root, "target");
+    mkdirSync(target, { mode: 0o700 });
+    const link = join(root, "feedback");
+    symlinkSync(target, link, "dir");
+    const c = await connected({ feedbackDirectory: link });
+    try {
+      const result = await c.client.callTool({ name: "send_feedback", arguments: { message: "Expected <video> totals." } });
+      expect(result.isError).toBe(true);
+      expect(result.structuredContent).toEqual({ recorded: false });
+      expect(JSON.stringify(result.content)).toContain("Do not retry");
+      expect(readdirSync(target)).toEqual([]);
     } finally { await c.close(); }
   });
 
