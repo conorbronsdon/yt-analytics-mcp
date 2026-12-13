@@ -9,6 +9,7 @@
  */
 
 import { existsSync } from "node:fs";
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import {
   ANALYTICS_SCOPE,
@@ -57,7 +58,17 @@ async function main() {
   }
 
   const client = auth ? new YouTubeClient(auth) : null;
-  const server = createServer(client, auth?.hasDataScope() ?? false, credPath);
+  // Opt-in local agent feedback. stdio is this server's only transport. The
+  // dynamic import keeps the file-writing module out of the default path.
+  let beforeRegistration: ((server: McpServer) => void) | undefined;
+  if (process.env.YT_ANALYTICS_AGENT_FEEDBACK === "1") {
+    const { enableAgentFeedback, FeedbackLog, feedbackDir } = await import("./agent-feedback.js");
+    const log = new FeedbackLog(feedbackDir());
+    beforeRegistration = (s) => enableAgentFeedback(s, log);
+  }
+  const server = createServer(client, auth?.hasDataScope() ?? false, credPath, {
+    beforeRegistration,
+  });
   const transport = new StdioServerTransport();
   await server.connect(transport);
   console.error("YouTube Analytics MCP server running on stdio");
