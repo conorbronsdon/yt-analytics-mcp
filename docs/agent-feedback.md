@@ -22,13 +22,16 @@ When enabled:
 - **`send_feedback` is the one tool that is not read-only** (`readOnlyHint:
   false`). It writes only to the local log below; it never writes to YouTube.
   The nine analytics tools stay read-only.
-- **Every tool gains an optional `intent`.** It's a phrase of at most 200
+- **Every tool except `send_feedback` gains an optional `intent`.** It's a phrase of at most 200
   characters naming the goal of the call. An empty value is ignored and a
   longer one is truncated, so it can never fail the call. The server removes it
   before the tool runs, so it never changes behaviour or a YouTube request.
-- **Each call appends one line to a call log:** tool name, intent if given,
-  outcome (`ok`, `tool_error` or `error`) and duration. Other arguments and
-  results, including any YouTube Analytics data, are never logged.
+- **Each call to any tool except `send_feedback` appends one line to a call
+  log:** tool name, intent if given, outcome (`ok`, `tool_error` or `error`)
+  and duration. Other arguments and results, including any YouTube Analytics
+  data, are never logged. `send_feedback` writes only the feedback file and
+  gets no call-log line, and a call to an unknown tool name is rejected
+  without being logged.
 
 The default catalog (9 tools) and its schemas are unchanged when the setting
 is off.
