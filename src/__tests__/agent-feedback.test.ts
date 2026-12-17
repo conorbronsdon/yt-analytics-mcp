@@ -159,6 +159,20 @@ describe("agent feedback when enabled", () => {
     } finally { await c.close(); }
   });
 
+  it("does not log a call rejected for an unknown tool name or invalid arguments", async () => {
+    const dir = tempDir();
+    const c = await connected({ feedbackDirectory: dir });
+    try {
+      const unknown = await c.client.callTool({ name: "example_missing", arguments: {} });
+      const invalid = await c.client.callTool({ name: "yt_top_videos", arguments: { intent: "rank recent episodes" } });
+      expect(unknown.isError).toBe(true);
+      expect(invalid.isError).toBe(true);
+      // Control: a call that reaches the handler is logged, and is the only line.
+      await c.client.callTool({ name: "yt_top_videos", arguments: { ...WINDOW, resolve_titles: false } });
+      expect(lines(join(dir, CALLS_FILE)).map((l) => [l.tool, l.outcome])).toEqual([["yt_top_videos", "ok"]]);
+    } finally { await c.close(); }
+  });
+
   it("never passes intent to a handler, with or without an input schema", async () => {
     const seen: unknown[] = [];
     const c = await connected({ feedbackDirectory: tempDir(), extra: (server) => {
