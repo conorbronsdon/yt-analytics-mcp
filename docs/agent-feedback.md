@@ -26,12 +26,12 @@ When enabled:
   characters naming the goal of the call. An empty value is ignored and a
   longer one is truncated, so it can never fail the call. The server removes it
   before the tool runs, so it never changes behaviour or a YouTube request.
-- **Each call to any tool except `send_feedback` appends one line to a call
+- **Each call that reaches a tool other than `send_feedback` appends one line to a call
   log:** tool name, intent if given, outcome (`ok`, `tool_error` or `error`)
   and duration. Other arguments and results, including any YouTube Analytics
   data, are never logged. `send_feedback` writes only the feedback file and
-  gets no call-log line, and a call to an unknown tool name is rejected
-  without being logged.
+  gets no call-log line, and a call with an unknown tool name or invalid
+  arguments is rejected without being logged.
 
 The default catalog (9 tools) and its schemas are unchanged when the setting
 is off.
