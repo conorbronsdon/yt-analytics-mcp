@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Social preview</title>
+<!-- Curve is alignToAge() in src/shape.ts run on the synthetic rows in the yt_episode_race ranking test (server.test.ts). -->
+<!-- Render with card.py from https://github.com/conorbronsdon/agent-skills/tree/main/social-preview -->
+<style>
+:root{--bg:#101216;--ink:#f5f4ef;--muted:#a9adb8;--panel:#1a1d24;--accent:#5cc8ff;--bad:#ff7a66;--good:#6fdc9a;
+  --sans:Inter,"Segoe UI","Helvetica Neue",Arial,sans-serif;--mono:"JetBrains Mono",Consolas,Menlo,"DejaVu Sans Mono",monospace}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1280px;height:640px;overflow:hidden}
+body{background:var(--bg);color:var(--ink);font-family:var(--sans);display:grid;grid-template-columns:520px 1fr;gap:44px;padding:64px}
+.copy{display:flex;flex-direction:column}
+h1{font:700 60px/1.05 var(--mono);letter-spacing:-2px;white-space:nowrap}
+.headline{font-size:42px;line-height:1.2;font-weight:600;margin-top:30px}
+.support{font-size:25px;line-height:1.4;color:var(--muted);margin-top:22px}
+.foot{margin-top:auto;font-size:21px;color:var(--muted)}
+.panel{align-self:center;background:var(--panel);border-top:6px solid var(--accent);border-radius:4px;padding:30px 32px}
+.race{align-self:center}.cap{display:flex;justify-content:space-between;font-size:23px;color:var(--muted);margin-bottom:18px}.cap b{font:700 25px var(--mono);color:var(--accent)}svg{display:block}
+</style></head><body>
+<div class="copy">
+  <h1>yt-analytics-mcp</h1>
+  <p class="headline">Is this episode doing better than the last one?</p>
+  <p class="support">Compare videos at the same age. Read-only YouTube Analytics for channels you own.</p>
+  <p class="foot">Conor Bronsdon &middot; Chain of Thought</p>
+</div>
+<div class="race"><div class="cap"><b>yt_episode_race</b><span>views, sample data</span></div><svg width="580" height="390" viewBox="0 0 580 390">
+<line x1="20" y1="340" x2="540" y2="340" stroke="#4a505d" stroke-width="2"/>
+<line x1="540" y1="22" x2="540" y2="340" stroke="#a9adb8" stroke-width="2" stroke-dasharray="5 7"/>
+<polyline points="20,295 150,280 280,265 410,265 540,265" fill="none" stroke="#a9adb8" stroke-width="6" stroke-linejoin="round"/>
+<polyline points="20,190 150,115 280,85 410,70 540,70" fill="none" stroke="#5cc8ff" stroke-width="8" stroke-linejoin="round"/>
+<circle cx="540" cy="70" r="10" fill="#5cc8ff"/><circle cx="540" cy="265" r="9" fill="#a9adb8"/>
+<g font-family="Segoe UI,Arial,sans-serif"><text x="180" y="160" font-size="28" font-weight="700" fill="#5cc8ff">New one: 18</text>
+<text x="180" y="314.5" font-size="28" font-weight="700" fill="#c3c7d0">Older one: 5</text>
+<text x="20" y="376" font-size="23" fill="#a9adb8">publish day</text><text x="540" y="376" text-anchor="middle" font-size="23" fill="#f5f4ef">day 4</text>
+</g></svg></div>
+</body></html>
