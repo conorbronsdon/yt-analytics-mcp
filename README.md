@@ -20,6 +20,10 @@ An MCP server for the [YouTube Analytics API v2](https://developers.google.com/y
 
 It was built to run analytics for a podcast, which is why the playlist tooling is unusually complete. Nothing here is specific to that show; point it at any channel you own.
 
+<a href="https://glama.ai/mcp/servers/conorbronsdon/yt-analytics-mcp">
+  <img width="380" height="200" src="https://glama.ai/mcp/servers/conorbronsdon/yt-analytics-mcp/badge" alt="yt-analytics-mcp MCP server" />
+</a>
+
 ## Tools
 
 Nine tools. Every one is a read. (The opt-in [agent feedback](#agent-feedback-opt-in) setting adds a tenth, `send_feedback`, which writes only to a local file.)
