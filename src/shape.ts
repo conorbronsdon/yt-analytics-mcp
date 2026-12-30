@@ -51,8 +51,7 @@ export function toObjects(res: ReportResponse): Record<string, string | number>[
  * Whole-days difference between two YYYY-MM-DD dates, `later` minus `earlier`.
  *
  * Parsed as UTC midnight rather than through the local-time `Date` constructor:
- * YouTube reports days in the channel's own timezone as plain date strings, and
- * running the arithmetic in local time makes the answer depend on the machine's
+ * YouTube reports days as plain Pacific-time date strings, and running the arithmetic in local time makes the answer depend on the machine's
  * TZ and on whether a DST boundary falls inside the range. UTC midnight is
  * stable everywhere, which matters because this number is the x-axis of the
  * episode-race view.
@@ -69,9 +68,25 @@ export function addDays(date: string, n: number): string {
   return new Date(t).toISOString().slice(0, 10);
 }
 
-/** The date portion of an ISO 8601 timestamp, e.g. "2026-07-06T16:00:23Z". */
-export function isoDate(timestamp: string): string {
-  return timestamp.slice(0, 10);
+const PACIFIC_DATE = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/Los_Angeles",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+/**
+ * The Pacific-time calendar date of an instant, as YYYY-MM-DD.
+ *
+ * Every Analytics report day runs midnight to midnight Pacific time, whatever
+ * the channel's own timezone (Dimensions reference, "Time periods"). The Data
+ * API's `publishedAt` is UTC, so its date portion is a day late for anything
+ * published after 4 or 5pm Pacific.
+ */
+export function pacificDate(instant: string | Date): string {
+  const parts = PACIFIC_DATE.formatToParts(new Date(instant));
+  const get = (type: string) => parts.find((p) => p.type === type)!.value;
+  return `${get("year")}-${get("month")}-${get("day")}`;
 }
 
 export interface DailyPoint {

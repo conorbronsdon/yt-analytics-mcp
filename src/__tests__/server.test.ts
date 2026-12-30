@@ -1,16 +1,19 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { ReportQuery, YouTubeClient } from "../client.js";
-import { ScopeError } from "../errors.js";
+import { ScopeError, UnsupportedQueryError } from "../errors.js";
 import {
   assertDate,
   assertMonthAligned,
+  assertPlaylistId,
   assertSingleVideoId,
   assertVideoId,
   createServer,
+  dataNotes,
   defaultEndDate,
   resolveTitles,
+  settledThrough,
 } from "../server.js";
 import type {
   ChannelListResponse,
@@ -142,6 +145,66 @@ describe("defaultEndDate", () => {
   it("is yesterday in UTC, because today's data is not there yet", () => {
     expect(defaultEndDate(new Date("2026-08-07T12:00:00Z"))).toBe("2026-08-06");
     expect(defaultEndDate(new Date("2026-01-01T00:30:00Z"))).toBe("2025-12-31");
+  });
+});
+
+// ── Missing data is not zero ──────────────────────────────────────────
+
+describe("data lag and empty reports", () => {
+  // Noon Pacific on 2026-08-07, so the settled day is 2026-08-03.
+  const NOW = new Date("2026-08-07T19:00:00Z");
+  const LAG_NOTE =
+    "Days after 2026-08-03 may be missing, partial, or 0 here because YouTube Analytics runs " +
+    "48-72 hours behind. Do not read that as a drop. For a settled number, end the range on " +
+    "or before 2026-08-03.";
+  const EMPTY_NOTE =
+    "YouTube returned no rows. That means no reportable data, not a measured zero: the window " +
+    "may be too recent, may predate the content, or may have too little traffic for YouTube " +
+    "to report.";
+
+  afterEach(() => vi.useRealTimers());
+
+  it("counts the settled day back from the Pacific date, not the UTC one", () => {
+    expect(settledThrough(NOW)).toBe("2026-08-03");
+    // 05:00Z on the 7th is still the 6th in California.
+    expect(settledThrough(new Date("2026-08-07T05:00:00Z"))).toBe("2026-08-02");
+  });
+
+  it("notes lag and emptiness independently, and stays silent on settled data", () => {
+    expect(dataNotes("2026-08-04", 3, NOW)).toEqual([LAG_NOTE]);
+    expect(dataNotes("2026-08-03", 0, NOW)).toEqual([EMPTY_NOTE]);
+    expect(dataNotes("2026-08-04", 0, NOW)).toEqual([LAG_NOTE, EMPTY_NOTE]);
+    expect(dataNotes("2026-08-03", 3, NOW)).toBeUndefined();
+  });
+
+  it.each([
+    ["yt_channel_overview", {}],
+    ["yt_traffic_sources", {}],
+    ["yt_top_videos", {}],
+    ["yt_video_performance", { video_ids: ["9QQA4TZvEKU"] }],
+    ["yt_geography", {}],
+    ["yt_playlist_performance", {}],
+  ])("%s carries both notes on an empty, recent window", async (name, extra) => {
+    vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+    const out = parse(await call(name, { ...WINDOW, ...extra }));
+    expect(out.dataNotes).toEqual([LAG_NOTE, EMPTY_NOTE]);
+  });
+
+  it("yt_audience_retention adds only the lag note; it explains empty curves itself", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+    const out = parse(await call("yt_audience_retention", { ...WINDOW, video_id: "9QQA4TZvEKU" }));
+    expect(out.dataNotes).toEqual([LAG_NOTE]);
+  });
+
+  it("judges a month report by the month's last day, not the first-day form it accepts", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+    fake.reportResponses = [
+      { columnHeaders: [{ name: "month" }, { name: "views" }], rows: [["2026-08", 5]] },
+    ];
+    const out = parse(await call("yt_channel_overview", {
+      start_date: "2026-08-01", end_date: "2026-08-01", group_by: "month",
+    }));
+    expect(out.dataNotes).toEqual([LAG_NOTE]);
   });
 });
 
@@ -634,7 +697,67 @@ describe("yt_geography", () => {
   });
 });
 
+describe("yt_geography totals", () => {
+  it("takes totals and shares over every country, not just the ones it lists", async () => {
+    fake.reportResponses = [
+      {
+        columnHeaders: [{ name: "country" }, { name: "views" }],
+        rows: [["US", 500], ["GB", 300], ["IN", 150], ["CA", 50]],
+      },
+    ];
+    const out = parse(
+      await call("yt_geography", { ...WINDOW, metrics: ["views"], max_results: 2 }),
+    );
+    // Sending the caller's limit to Google would cut the denominator to 800.
+    expect(fake.reportCalls[0].maxResults).toBeUndefined();
+    expect(out.totalViews).toBe(1000);
+    expect(out.countriesReported).toBe(4);
+    expect(out.rowCount).toBe(2);
+    expect(out.rows).toEqual([
+      { country: "US", views: 500, shareOfViews: 0.5 },
+      { country: "GB", views: 300, shareOfViews: 0.3 },
+    ]);
+    expect(out.computedFields).toEqual(["shareOfViews", "totalViews", "countriesReported"]);
+  });
+});
+
 describe("yt_playlist_performance", () => {
+  const unsupported = () =>
+    new UnsupportedQueryError("/v2/reports", "The query is not supported.");
+
+  it.each(["day", "none"])("filters a group_by=%s report to playlist_id", async (group_by) => {
+    const out = parse(
+      await call("yt_playlist_performance", { ...WINDOW, group_by, playlist_id: " PLabc_-1 " }),
+    );
+    expect(fake.reportCalls[0].filters).toEqual(["playlist==PLabc_-1"]);
+    expect(out.playlistId).toBe("PLabc_-1");
+  });
+
+  it("must-fail leg: rejects a playlist_id that could inject a filter clause", async () => {
+    expect(() => assertPlaylistId("PLa,PLb")).toThrow(/not a valid YouTube playlist ID/);
+    const res = await call("yt_playlist_performance", {
+      ...WINDOW, group_by: "day", playlist_id: "PLa;country==US",
+    });
+    expect(res.isError).toBe(true);
+    expect(fake.reportCalls).toEqual([]);
+  });
+
+  it("names playlist_id when Google refuses a trend that did not have one", async () => {
+    fake.reportError = unsupported();
+    const res = await call("yt_playlist_performance", { ...WINDOW, group_by: "day" });
+    expect(res.isError).toBe(true);
+    expect(text(res)).toMatch(/^group_by='day' needs playlist_id/);
+  });
+
+  it("must-not-fire: other refusals keep Google's own message", async () => {
+    fake.reportError = unsupported();
+    for (const args of [{ group_by: "playlist" }, { group_by: "day", playlist_id: "PLabc" }]) {
+      const res = await call("yt_playlist_performance", { ...WINDOW, ...args });
+      expect(text(res)).toMatch(/The query is not supported/);
+      expect(text(res)).not.toMatch(/needs playlist_id/);
+    }
+  });
+
   it("always sends a sort on the playlist dimension — without one it is a 400", async () => {
     await call("yt_playlist_performance", { ...WINDOW });
     expect(fake.reportCalls[0]).toEqual({
@@ -919,6 +1042,85 @@ describe("yt_episode_race", () => {
   const dayRows = (start: string, values: number[]): ReportResponse => ({
     columnHeaders: [{ name: "day" }, { name: "views" }],
     rows: values.map((v, i) => [addDaysLocal(start, i), v]),
+  });
+
+  it("starts at the Pacific publish date, so an evening release keeps its first day", async () => {
+    fake.videoResponse = {
+      items: [
+        // 02:00Z on 08-02 is 7pm on 08-01 in California, where report days are cut.
+        { id: "9QQA4TZvEKU", snippet: { title: "Evening", publishedAt: "2026-08-02T02:00:00Z" } },
+        { id: "PJ-3hXAUotI", snippet: { title: "Morning", publishedAt: "2026-07-01T16:00:00Z" } },
+      ],
+    };
+    fake.reportResponses = [
+      dayRows("2026-08-01", [900, 50, 20, 10, 5]),
+      dayRows("2026-07-01", [100, 50, 20]),
+    ];
+    const out = parse(
+      await call("yt_episode_race", { video_ids: IDS, window_days: 7, as_of_date: "2026-08-05" }),
+    );
+    expect(fake.reportCalls[0].startDate).toBe("2026-08-01");
+    expect(out.videos[0].daily).toEqual([900, 50, 20, 10, 5]);
+  });
+
+  describe("when as_of_date reaches into YouTube's processing lag", () => {
+    // Noon Pacific on 2026-08-06: settled through 08-02, default as-of 08-05.
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-08-06T19:00:00Z") });
+      withPublishDates();
+    });
+    afterEach(() => vi.useRealTimers());
+
+    it.each([
+      ["omits", dayRows("2026-08-02", [70, 80])],
+      ["zero-fills", dayRows("2026-08-02", [70, 80, 0, 0])],
+    ])("stops curves at the last processed day when the API %s the rest", async (_how, probe) => {
+      fake.reportResponses = [
+        probe,
+        dayRows("2026-08-01", [100, 60, 40]),
+        dayRows("2026-07-01", [90, 50, 30, 30, 30, 30, 30]),
+      ];
+      const out = parse(await call("yt_episode_race", { video_ids: IDS, window_days: 7 }));
+      expect(fake.reportCalls[0]).toEqual({
+        startDate: "2026-08-02",
+        endDate: "2026-08-05",
+        metrics: ["views"],
+        dimensions: ["day"],
+        sort: "day",
+      });
+      expect(fake.reportCalls[1].endDate).toBe("2026-08-03");
+      expect(out.asOfDate).toBe("2026-08-05");
+      expect(out.dataThrough).toBe("2026-08-03");
+      expect(out.videos[0].daily).toEqual([100, 60, 40]);
+      // Padded to day 4, the new episode would show 200 against 230 and lose.
+      expect(out.comparableAtDay).toBe(2);
+      expect(out.leaderboard).toEqual([
+        { videoId: "9QQA4TZvEKU", title: "New one", value: 200 },
+        { videoId: "PJ-3hXAUotI", title: "Older one", value: 170 },
+      ]);
+    });
+
+    it("leaves out a video newer than the data instead of racing it at zero", async () => {
+      fake.videoResponse.items![0].snippet!.publishedAt = "2026-08-04T16:00:00Z";
+      fake.reportResponses = [
+        dayRows("2026-08-02", [70, 80]),
+        dayRows("2026-07-01", [90, 50]),
+      ];
+      const out = parse(await call("yt_episode_race", { video_ids: IDS, window_days: 2 }));
+      expect(out.videos[0].note).toMatch(/^Published after 2026-08-03, .*this is not zero views\.$/);
+      expect(out.videos[0].daily).toBeUndefined();
+      expect(out.leaderboard).toEqual([
+        { videoId: "PJ-3hXAUotI", title: "Older one", value: 140 },
+      ]);
+    });
+
+    it("must-not-fire: a settled as_of_date costs no extra query", async () => {
+      const out = parse(
+        await call("yt_episode_race", { video_ids: IDS, window_days: 2, as_of_date: "2026-08-02" }),
+      );
+      expect(fake.reportCalls).toHaveLength(2);
+      expect(out.dataThrough).toBe("2026-08-02");
+    });
   });
 
   it("queries each video from its own publish date, never a shared window", async () => {

@@ -36,8 +36,8 @@ Nine tools. Every one is a read. (The opt-in [agent feedback](#agent-feedback-op
 | `yt_top_videos` | Videos ranked by any core metric, with titles | `reports.query` `video` |
 | `yt_video_performance` | Metrics for videos you name, and which of them had no activity | `reports.query` `video` + filter |
 | `yt_audience_retention` | The drop-off curve for one video, ~100 points sampled down | `reports.query` `elapsedVideoTimeRatio` |
-| `yt_geography` | Views and watch time by country, with each country's share | `reports.query` `country` |
-| `yt_playlist_performance` | Playlist starts, views per start, time in playlist, saves — the podcast-series view | `reports.query` `playlist` |
+| `yt_geography` | Views and watch time by country, with each country's share of all reported countries | `reports.query` `country` |
+| `yt_playlist_performance` | Playlist starts, views per start, time in playlist, saves — ranked across playlists, or as a daily trend or total for one `playlist_id` | `reports.query` `playlist` |
 | `yt_episode_race` | **Derived.** Several videos re-indexed to days-since-their-own-publish, plus a leaderboard at the oldest age they all share | `reports.query` + publish dates |
 
 ### Side effects: there are none
@@ -50,9 +50,9 @@ That is not just a labelling convention. The HTTP client in `src/client.ts` has 
 
 ### The derived view
 
-`yt_episode_race` is the one tool that computes rather than reports, and it exists because raw totals cannot answer the only question that matters week to week: *is this episode doing better than the last one?* An episode published a month ago has simply had more days to accumulate views. Re-indexing each video to days since its own publish date removes that, so day 7 sits next to day 7.
+`yt_episode_race` is the one tool that computes rather than reports, and it exists because raw totals cannot answer the only question that matters week to week: *is this episode doing better than the last one?* An episode published a month ago has simply had more days to accumulate views. Re-indexing each video to days since its own publish date removes that, so day 7 sits next to day 7. Publish dates are converted to Pacific time first, because that is how YouTube cuts its report days.
 
-Two details it gets right that a naive version would not: each curve is **truncated at the video's real age** rather than padded with its last value (padding makes a 3-day-old episode look like it flatlined for 25 days), and the leaderboard is pinned to the **oldest day every video has reached**, never to lifetime totals. Every response labels exactly which fields the server computed (`computedFields`) and returns the API's own per-day values alongside them.
+Two details it gets right that a naive version would not: each curve is **truncated at the video's real age, or at the last day YouTube has processed if that is earlier** (`dataThrough` in the response), rather than padded (padding makes a new episode look like it flatlined), and the leaderboard is pinned to the **oldest day every video has reached**, never to lifetime totals. Every response labels exactly which fields the server computed (`computedFields`) and returns the API's own per-day values alongside them.
 
 ## Authentication
 
@@ -159,7 +159,9 @@ Then ask your assistant: *"Which YouTube channel am I connected to?"*, then *"Sh
 Read these. Several of them are things competing servers claim to do and cannot.
 
 - **No impressions, no impressions CTR, no unique viewers.** These exist in YouTube Studio and **do not exist in the Analytics API**. Each returns `Unknown identifier (...) given in field parameters.metrics` — verified live, not inferred from docs. Any MCP server advertising click-through rate from this API is advertising something it cannot deliver. If you need CTR, the Studio UI is the only source.
-- **Data lags 2–3 days.** End your ranges a few days before today or the last days come back as zeros. `yt_episode_race` defaults its as-of date to yesterday for this reason; pass `as_of_date` explicitly if you want a reproducible answer.
+- **Data lags 2–3 days.** The last few days before today come back missing or as zeros. When a range reaches into that period, the response says so in `dataNotes`; end the range at least four days back for settled numbers. `yt_episode_race` checks which days have been processed and stops there; pass an `as_of_date` at least four days back if you want a reproducible answer.
+- **No rows does not mean zero.** YouTube leaves out videos, countries, and traffic sources below an unpublished traffic threshold, so breakdowns can add up to less than the channel total. An empty report says this in `dataNotes`.
+- **Report days are Pacific time**, whatever the channel's own timezone.
 - **Owner-side only.** This reads `channel==MINE` and nothing else. You cannot point it at a competitor's channel — not a limitation of this server, a limitation of the API, and the correct one.
 - **Retention needs volume.** YouTube withholds the retention report for videos below a watch-time threshold. `yt_audience_retention` says so rather than returning a bare empty array.
 - **One video per retention call, enforced here.** The API accepts a comma-separated list on the retention report and then **silently returns only the first video's curve with HTTP 200** — verified live with two real owned video IDs. Google's docs say single-ID-only; the API does not enforce it. This server rejects lists so you never get one episode's numbers labelled as several.

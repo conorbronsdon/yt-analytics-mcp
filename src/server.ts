@@ -3,12 +3,12 @@ import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { DATA_SCOPE } from "./auth.js";
 import type { YouTubeClient } from "./client.js";
-import { CredentialMissingError, ScopeError } from "./errors.js";
+import { CredentialMissingError, ScopeError, UnsupportedQueryError } from "./errors.js";
 import {
   addDays,
   alignToAge,
   daysBetween,
-  isoDate,
+  pacificDate,
   round,
   stripNulls,
   toObjects,
@@ -106,6 +106,60 @@ export function assertSingleVideoId(id: string): string {
 /** Yesterday in UTC, the newest day YouTube Analytics reliably has data for. */
 export function defaultEndDate(now: Date = new Date()): string {
   return new Date(now.getTime() - 86_400_000).toISOString().slice(0, 10);
+}
+
+/**
+ * The newest report day that should be fully processed, in Pacific time.
+ *
+ * Google documents 48 to 72 hours of processing latency. A day ends at the next
+ * midnight, so 72 hours after that is the start of the fourth day following it.
+ */
+export function settledThrough(now: Date = new Date()): string {
+  return addDays(pacificDate(now), -4);
+}
+
+/**
+ * Caveats a caller needs before reading a report's gaps as zeros.
+ *
+ * The API marks neither case: recent days are left out of the response (or
+ * come back as 0), and an empty report is just a missing `rows` field.
+ */
+export function dataNotes(
+  endDate: string,
+  rowCount: number,
+  now: Date = new Date(),
+): string[] | undefined {
+  const notes: string[] = [];
+  const settled = settledThrough(now);
+  if (endDate > settled) {
+    notes.push(
+      `Days after ${settled} may be missing, partial, or 0 here because YouTube Analytics ` +
+        "runs 48-72 hours behind. Do not read that as a drop. For a settled number, end " +
+        `the range on or before ${settled}.`,
+    );
+  }
+  if (rowCount === 0) {
+    notes.push(
+      "YouTube returned no rows. That means no reportable data, not a measured zero: the " +
+        "window may be too recent, may predate the content, or may have too little traffic " +
+        "for YouTube to report.",
+    );
+  }
+  return notes.length ? notes : undefined;
+}
+
+/** Playlist IDs go into `filters` too, so they get the same alphabet as video IDs. */
+const PLAYLIST_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+
+export function assertPlaylistId(id: string): string {
+  const trimmed = id.trim();
+  if (!PLAYLIST_ID_RE.test(trimmed)) {
+    throw new Error(
+      `"${id}" is not a valid YouTube playlist ID. Expected one ID (the part after list= ` +
+        "in a playlist URL), containing only letters, digits, '-' and '_'.",
+    );
+  }
+  return trimmed;
 }
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -339,12 +393,13 @@ export function createServer(
 
   const startDateArg = z
     .string()
-    .describe("Start date, YYYY-MM-DD, inclusive. Interpreted in the channel's timezone.");
+    .describe("Start date, YYYY-MM-DD, inclusive. Report days are Pacific time, whatever the channel's timezone.");
   const endDateArg = z
     .string()
     .describe(
-      "End date, YYYY-MM-DD, inclusive. YouTube Analytics lags roughly 2-3 days, so " +
-        "ending the range at today usually returns zeros for the last few days.",
+      "End date, YYYY-MM-DD, inclusive (Pacific time). YouTube Analytics lags 2-3 days, so " +
+        "the last few days before today come back missing or 0. That is unprocessed data, " +
+        "not a drop in views.",
     );
   const resolveTitlesArg = z
     .boolean()
@@ -486,6 +541,10 @@ export function createServer(
         } : {}),
         groupBy: group_by,
         rowCount: rows.length,
+        dataNotes: dataNotes(
+          group_by === "month" ? lastDayOfMonth(end_date) : end_date,
+          rows.length,
+        ),
         rows,
       });
     }),
@@ -541,6 +600,7 @@ export function createServer(
         scope: video_id ? { videoId: video_id } : { scope: "channel" },
         totalViews,
         rowCount: rows.length,
+        dataNotes: dataNotes(end_date, rows.length),
         // shareOfViews and totalViews are this server's arithmetic over the
         // API's own `views`, which is returned unchanged on every row beside it.
         computedFields: ["shareOfViews", "totalViews"],
@@ -619,6 +679,7 @@ export function createServer(
         window: { startDate: start_date, endDate: end_date },
         sortedBy: sort_by,
         rowCount: rows.length,
+        dataNotes: dataNotes(end_date, rows.length),
         note: resolved.note,
         videos: rows.map((r) => ({
           videoId: r.video,
@@ -688,6 +749,7 @@ export function createServer(
         // A video with no activity in the window is simply absent from `rows`.
         // Saying so beats letting the caller conclude the ID was wrong.
         noDataInWindow: missing.length ? missing : undefined,
+        dataNotes: dataNotes(end_date, rows.length),
         note: resolved.note,
         videos: rows.map((r) => ({
           videoId: r.video,
@@ -756,6 +818,8 @@ export function createServer(
         pointsAvailable: all.length,
         sampleEvery: step,
         pointsReturned: sampled.length,
+        // The empty case has its own, more specific note below.
+        dataNotes: dataNotes(end_date, Math.max(1, all.length)),
         note:
           all.length === 0
             ? "No retention data. YouTube withholds the retention report for videos " +
@@ -797,7 +861,10 @@ export function createServer(
           .int()
           .optional()
           .default(15)
-          .describe("How many countries to return, ranked by views. 1-200."),
+          .describe(
+            "How many countries to list, ranked by views. 1-200. totalViews and " +
+              "shareOfViews always cover every country YouTube returned, not just these.",
+          ),
       },
       annotations: buildAnnotations("Views by country"),
     },
@@ -813,18 +880,27 @@ export function createServer(
         dimensions: ["country"],
         filters,
         sort: "-views",
-        maxResults: capped,
+        // No maxResults: the shares below need every country in the denominator.
+        // Google documents no row cap on the country report (~250 codes at most), so the
+        // caller's limit is applied after the total is taken.
       });
-      const rows = toObjects(res);
-      const totalViews = rows.reduce((s, r) => s + Number(r.views ?? 0), 0);
+      const all = toObjects(res);
+      const totalViews = all.reduce((s, r) => s + Number(r.views ?? 0), 0);
+      const rows = all.slice(0, capped);
       return json({
         window: { startDate: start_date, endDate: end_date },
         scope: video_id ? { videoId: video_id } : { scope: "channel" },
         totalViews,
+        countriesReported: all.length,
         rowCount: rows.length,
-        // shareOfViews and totalViews are this server's arithmetic over the
+        dataNotes: dataNotes(end_date, all.length),
+        howToRead:
+          "totalViews is the sum over all countriesReported, and shareOfViews is out of that. " +
+          "It can be lower than the channel's views, because YouTube leaves out countries " +
+          "below a reporting threshold. ZZ means YouTube could not identify the country.",
+        // countriesReported, shareOfViews and totalViews are this server's arithmetic over the
         // API's own `views`, which is returned unchanged on every row beside it.
-        computedFields: ["shareOfViews", "totalViews"],
+        computedFields: ["shareOfViews", "totalViews", "countriesReported"],
         rows: rows.map((r) => ({
           ...r,
           shareOfViews:
@@ -845,10 +921,10 @@ export function createServer(
         "YouTube podcast IS a playlist, so this is the series-level view: " +
         "playlistStarts (how often someone began the series), viewsPerPlaylistStart " +
         "(how many episodes they watched before leaving — the binge metric), " +
-        "averageTimeInPlaylist in seconds, playlistSaves, and playlist-scoped views " +
-        "and watch time. Group by 'playlist' to rank series, 'day' for a trend, or " +
-        "'none' for a channel-wide total. Ranking by playlist requires a sort order, " +
-        "which this tool always sends.",
+        "averageTimeInPlaylist, playlistSaves, and playlist-scoped views and watch " +
+        "time. Start with group_by='playlist' to rank series and get their IDs, then " +
+        "pass one as playlist_id with group_by='day' for that series' trend or 'none' " +
+        "for its total.",
       inputSchema: {
         start_date: startDateArg,
         end_date: endDateArg,
@@ -857,8 +933,15 @@ export function createServer(
           .optional()
           .default("playlist")
           .describe(
-            "'playlist' returns one row per playlist, ranked. 'day' returns a trend " +
-              "across all playlists. 'none' returns a single channel-wide total.",
+            "'playlist' returns one row per playlist, ranked. 'day' returns a daily trend " +
+              "and 'none' a single total, both for the playlist in playlist_id.",
+          ),
+        playlist_id: z
+          .string()
+          .optional()
+          .describe(
+            "One playlist ID (the part after list= in its URL). Google documents this as " +
+              "required for group_by='day' and 'none'. Optional with 'playlist'.",
           ),
         metrics: z
           .array(z.enum(PLAYLIST_METRICS))
@@ -879,7 +962,7 @@ export function createServer(
           .enum(PLAYLIST_METRICS)
           .optional()
           .default("playlistViews")
-          .describe("Metric to rank playlists by, highest first. Ignored when group_by='day'."),
+          .describe("Metric to rank playlists by, highest first. Used only when group_by='playlist'."),
         max_results: z
           .number()
           .int()
@@ -889,16 +972,19 @@ export function createServer(
       },
       annotations: buildAnnotations("Playlist and podcast-series performance"),
     },
-    guard(async ({ start_date, end_date, group_by, metrics, sort_by, max_results }) => {
+    guard(async ({ start_date, end_date, group_by, playlist_id, metrics, sort_by, max_results }) => {
       assertDate("start_date", start_date);
       assertDate("end_date", end_date);
       const requested =
         group_by === "playlist" ? [...new Set([...metrics, sort_by])] : [...metrics];
-      const res = await need().report({
+      const filters =
+        playlist_id === undefined ? undefined : [`playlist==${assertPlaylistId(playlist_id)}`];
+      const query = need().report({
         startDate: start_date,
         endDate: end_date,
         metrics: requested,
         dimensions: group_by === "none" ? undefined : [group_by],
+        filters,
         // A playlist-dimension report without a sort is HTTP 400 "The query is
         // not supported" (verified live 2026-08-07), same rule as the video
         // dimension. `day` sorts ascending so the trend reads left to right.
@@ -907,16 +993,35 @@ export function createServer(
         maxResults:
           group_by === "playlist" ? Math.min(Math.max(1, max_results), 200) : undefined,
       });
+      const res = await query.catch((err: unknown) => {
+        // Google's reference requires a playlist filter on the total and daily
+        // playlist reports. Its 400 does not say so; name the missing argument.
+        if (err instanceof UnsupportedQueryError && group_by !== "playlist" && !filters) {
+          throw new Error(
+            `group_by='${group_by}' needs playlist_id: YouTube reports playlist totals and ` +
+              "trends for one playlist at a time. Call this tool with group_by='playlist' to " +
+              "list playlist IDs, then retry with one of them.",
+          );
+        }
+        throw err;
+      });
       const rows = toObjects(res);
       return json({
         window: { startDate: start_date, endDate: end_date },
+        playlistId: playlist_id?.trim(),
         groupBy: group_by,
         rowCount: rows.length,
+        dataNotes: dataNotes(end_date, rows.length),
+        // Unit of averageTimeInPlaylist: Google's metrics reference says minutes,
+        // but a live row from this API (2026-08-07: 19 views, 5 starts, 3.8 views
+        // per start, value 782) is only plausible as seconds.
         howToRead:
           "viewsPerPlaylistStart is episodes watched per session started — the " +
           "closest thing YouTube gives you to a podcast retention number. " +
-          "averageTimeInPlaylist is in seconds. All values come straight from the " +
-          "API; this tool computes nothing.",
+          "averageTimeInPlaylist appears to be in seconds in live data, although Google's " +
+          "docs say minutes; sanity-check it before quoting it. playlistStarts, " +
+          "viewsPerPlaylistStart and averageTimeInPlaylist count only plays on the web. " +
+          "All values come straight from the API; this tool computes nothing.",
         rows,
       });
     }),
@@ -937,7 +1042,8 @@ export function createServer(
         "age plus a leaderboard at the oldest day all of them have reached, with each " +
         "video's raw per-day API values returned alongside the running totals. Costs " +
         "1 YouTube Data API quota unit for publish dates (required — the " +
-        "normalisation is impossible without them) plus one Analytics query per video.",
+        "normalisation is impossible without them) plus one Analytics query per video, " +
+        "and one more when as_of_date is recent enough for data to be missing.",
       inputSchema: {
         video_ids: z
           .array(z.string())
@@ -954,8 +1060,8 @@ export function createServer(
           .default(28)
           .describe(
             "How many days after publish to track, 1-90. Each video's curve is " +
-              "truncated at its actual age — a 3-day-old video returns 4 points, not " +
-              "28 padded ones.",
+              "truncated at its actual age, or at the last day YouTube has processed if " +
+              "that is earlier, rather than padded with zeros.",
           ),
         metric: z
           .enum(["views", "estimatedMinutesWatched"])
@@ -966,9 +1072,10 @@ export function createServer(
           .string()
           .optional()
           .describe(
-            "Treat this date as 'today', YYYY-MM-DD. Defaults to yesterday (UTC), " +
-              "since YouTube Analytics lags. Pass it explicitly for a reproducible " +
-              "comparison.",
+            "Treat this date as 'today', YYYY-MM-DD. Defaults to yesterday (UTC). If " +
+              "YouTube has not processed data up to it yet, curves stop at the last " +
+              "processed day, returned as dataThrough. Pass a date at least 4 days back " +
+              "for a reproducible comparison.",
           ),
       },
       annotations: buildAnnotations("Episode-over-episode race, normalised by age"),
@@ -991,6 +1098,27 @@ export function createServer(
         );
       }
 
+      // Recent days are not processed yet. Counting them as zeros would hit only
+      // the newest video, and the leaderboard is pinned to that video's age, so
+      // it would lose a race it may be winning. When as-of reaches into that
+      // period, ask which channel days have data and stop every curve there.
+      const settled = settledThrough();
+      let dataThrough = asOf;
+      if (asOf > settled) {
+        const recent = toObjects(
+          await c.report({
+            startDate: settled,
+            endDate: asOf,
+            metrics: [metric],
+            dimensions: ["day"],
+            sort: "day",
+          }),
+        );
+        dataThrough = recent
+          .filter((r) => Number(r[metric] ?? 0) > 0)
+          .reduce((latest, r) => (String(r.day) > latest ? String(r.day) : latest), settled);
+      }
+
       const videos: Record<string, unknown>[] = [];
       for (const id of ids) {
         const publishedAt = meta.published.get(id);
@@ -1001,7 +1129,7 @@ export function createServer(
           });
           continue;
         }
-        const publishDate = isoDate(publishedAt);
+        const publishDate = pacificDate(publishedAt);
         const ageDays = daysBetween(publishDate, asOf);
         if (ageDays < 0) {
           videos.push({
@@ -1012,9 +1140,23 @@ export function createServer(
           });
           continue;
         }
-        // Ask only for the days that exist. Querying past `asOf` returns rows of
-        // zeros that would pad the curve into a fake flatline.
-        const endDate = addDays(publishDate, Math.min(window - 1, ageDays));
+        const daysWithData = daysBetween(publishDate, dataThrough) + 1;
+        if (daysWithData < 1) {
+          videos.push({
+            videoId: id,
+            title: meta.titles.get(id),
+            publishedAt,
+            ageDays,
+            note:
+              `Published after ${dataThrough}, the last day YouTube has processed. Its views ` +
+              "are not available yet; this is not zero views.",
+          });
+          continue;
+        }
+        // Ask only for the days that exist. Querying past `dataThrough` returns
+        // nothing or zeros, which would pad the curve into a fake flatline.
+        const length = Math.min(daysWithData, window);
+        const endDate = addDays(publishDate, length - 1);
         const res = await c.report({
           startDate: publishDate,
           endDate,
@@ -1027,7 +1169,6 @@ export function createServer(
           day: String(r.day),
           value: Number(r[metric] ?? 0),
         }));
-        const length = Math.min(ageDays + 1, window);
         const series = alignToAge(points, publishDate, length);
         videos.push({
           videoId: id,
@@ -1069,16 +1210,27 @@ export function createServer(
         metric,
         windowDays: window,
         asOfDate: asOf,
+        dataThrough,
         comparableAtDay,
         howToRead:
           "daily[n] is the API's own value for the nth day after that video's publish " +
-          "date, so index 0 is publish day. cumulative[n] is the running sum of " +
+          "date, so index 0 is publish day (Pacific time, as in every YouTube report). " +
+          "Curves stop at dataThrough, the last day with processed data; ageDays runs to " +
+          "asOfDate. cumulative[n] is the running sum of " +
           "daily[0..n]. leaderboard ranks every video at " +
           `day ${comparableAtDay ?? "n/a"} — the oldest age all of them have reached.`,
         // Named explicitly so nothing this server calculated can be mistaken for
         // a figure YouTube reported. Everything else in this response is the
         // API's own value, re-indexed but not transformed.
-        computedFields: ["cumulative", "total", "ageDays", "comparableAtDay", "leaderboard"],
+        computedFields: [
+          "cumulative",
+          "total",
+          "ageDays",
+          "daysTracked",
+          "dataThrough",
+          "comparableAtDay",
+          "leaderboard",
+        ],
         leaderboard,
         videos,
       });
