@@ -76,6 +76,28 @@ export class QuotaError extends YouTubeAPIError {
   }
 }
 
+/**
+ * The Google Cloud project behind the OAuth client has not enabled this API.
+ *
+ * A setup problem, not an ownership one, although both arrive as a 403.
+ * Google's own message is kept because it carries the project number and the
+ * console link that enables the API.
+ */
+export class ApiDisabledError extends YouTubeAPIError {
+  constructor(endpoint: string, api: string, detail: string, workaround = "") {
+    super(
+      403,
+      `The ${api} is not enabled in the Google Cloud project that owns this OAuth ` +
+        "client. Enable it in the Google Cloud console, wait a few minutes, and retry. " +
+        "The credential does not need to be re-minted." +
+        workaround +
+        (detail ? ` Google said: ${detail}` : ""),
+      endpoint,
+    );
+    this.name = "ApiDisabledError";
+  }
+}
+
 export class PermissionError extends YouTubeAPIError {
   constructor(endpoint: string) {
     super(

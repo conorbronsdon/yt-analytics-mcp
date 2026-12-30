@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import type { GoogleAuth } from "../auth.js";
 import { YouTubeClient } from "../client.js";
 import {
+  ApiDisabledError,
   AuthError,
   BadRequestError,
   PermissionError,
@@ -238,6 +239,47 @@ describe("error mapping", () => {
     // and a Data API refusal never does.
     await expect(run()).rejects.toThrow("This tool needs the yt-analytics.readonly OAuth scope");
     await expect(client.listVideos(["a"])).rejects.not.toThrow(/yt-analytics\.readonly/);
+  });
+
+  describe("403 because the API is not enabled in the Cloud project", () => {
+    const detail =
+      "YouTube Analytics API has not been used in project 123 before or it is disabled. " +
+      "Enable it by visiting https://console.developers.google.com/apis/api/youtubeanalytics.googleapis.com/overview?project=123 then retry.";
+    const lead = (api: string) =>
+      `The ${api} is not enabled in the Google Cloud project that owns this OAuth client. ` +
+      "Enable it in the Google Cloud console, wait a few minutes, and retry. " +
+      "The credential does not need to be re-minted.";
+
+    it("names the Analytics API and keeps Google's enable link", async () => {
+      respondWith(googleError(403, detail, "accessNotConfigured"));
+      await expect(run()).rejects.toBeInstanceOf(ApiDisabledError);
+      await expect(run()).rejects.toThrow(`${lead("YouTube Analytics API")} Google said: ${detail}`);
+      await expect(run()).rejects.not.toThrow(/not an owner|resolve_titles/);
+    });
+
+    it("names the Data API and the title workaround on a Data API call", async () => {
+      respondWith(googleError(403, detail, "accessNotConfigured"));
+      const client = new YouTubeClient(fakeAuth({ data: true }));
+      await expect(client.listVideos(["a"])).rejects.toThrow(
+        `${lead("YouTube Data API v3")} Until then, tools that take resolve_titles still work ` +
+          "with resolve_titles=false.",
+      );
+    });
+
+    it("recognises the SERVICE_DISABLED detail when there is no legacy reason", async () => {
+      respondWith(raw(JSON.stringify({
+        error: {
+          code: 403, message: detail, status: "PERMISSION_DENIED",
+          details: [{ "@type": "type.googleapis.com/google.rpc.ErrorInfo", reason: "SERVICE_DISABLED" }],
+        },
+      }), 403));
+      await expect(run()).rejects.toBeInstanceOf(ApiDisabledError);
+    });
+
+    it("must-fail leg: a plain 403 is still an ownership error", async () => {
+      respondWith(googleError(403, "Forbidden", "forbidden"));
+      await expect(run()).rejects.toBeInstanceOf(PermissionError);
+    });
   });
 
   it("must-fail leg: a plain 403 is NOT reported as a quota or scope problem", async () => {

@@ -1,6 +1,7 @@
 import type { GoogleAuth } from "./auth.js";
 import { DATA_SCOPE } from "./auth.js";
 import {
+  ApiDisabledError,
   AuthError,
   BadRequestError,
   PermissionError,
@@ -95,10 +96,21 @@ export class YouTubeClient {
       throw new RateLimitError(endpoint);
     }
     if (response.status === 403) {
-      // Three very different problems share this status, and the fix differs for
-      // each: a missing scope needs a re-mint, an exhausted quota needs a wait,
-      // and a non-owner channel needs a different Google account. `reason` and
-      // the message text are the only things that tell them apart.
+      // Four very different problems share this status, and the fix differs for
+      // each: a disabled API needs enabling, a missing scope needs a re-mint, an
+      // exhausted quota needs a wait, and a non-owner channel needs a different
+      // Google account. The error body is the only thing that tells them apart.
+      if (reason === "accessNotConfigured" || /"SERVICE_DISABLED"/.test(body)) {
+        const isDataApi = url.href.startsWith(DATA_BASE);
+        throw new ApiDisabledError(
+          endpoint,
+          isDataApi ? "YouTube Data API v3" : "YouTube Analytics API",
+          message,
+          isDataApi
+            ? " Until then, tools that take resolve_titles still work with resolve_titles=false."
+            : "",
+        );
+      }
       if (/quota/i.test(reason) || /quota/i.test(message)) {
         throw new QuotaError(endpoint);
       }
