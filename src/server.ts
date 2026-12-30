@@ -370,6 +370,32 @@ const TITLE_QUOTA_NOTE =
 /** How the default credential location is shown in setup errors. */
 const DEFAULT_CREDENTIAL_DISPLAY = "~/.config/gws/youtube_credentials.json";
 
+/**
+ * Make every tool registered after this refuse arguments it does not declare.
+ *
+ * The SDK turns a raw shape into an object schema that drops unknown keys, so a
+ * mistyped filter returned an unfiltered answer with nothing to show for it. A
+ * strict schema also advertises `additionalProperties: false`. Validation runs
+ * before the handler, so nothing is sent to Google.
+ */
+function refuseUnknownArguments(server: McpServer): void {
+  const register = server.registerTool.bind(server) as (...args: unknown[]) => unknown;
+  server.registerTool = ((name: string, config: { inputSchema?: unknown }, handler: unknown) => {
+    const shape = config.inputSchema;
+    // Already a schema, or none: every tool in this server passes a raw shape.
+    if (!shape || shape instanceof z.ZodType) return register(name, config, handler);
+    const valid = Object.keys(shape);
+    const inputSchema = z.strictObject(shape as z.ZodRawShape, {
+      error: (issue) =>
+        issue.code === "unrecognized_keys"
+          ? `Unknown argument${issue.keys.length > 1 ? "s" : ""}: ${issue.keys.join(", ")}. ` +
+            (valid.length ? `Valid arguments: ${valid.join(", ")}.` : "This tool takes no arguments.")
+          : undefined,
+    });
+    return register(name, { ...config, inputSchema }, handler);
+  }) as McpServer["registerTool"];
+}
+
 export interface ServerOptions {
   /** Opt-in local agent feedback (stdio only). Runs before any tool registers; see agent-feedback.ts. */
   beforeRegistration?: (server: McpServer) => void;
@@ -382,6 +408,9 @@ export function createServer(
   options: ServerOptions = {},
 ): McpServer {
   const server = new McpServer({ name: SERVER_NAME, version: SERVER_VERSION });
+  // First, so it sees the final shape: with agent feedback on, that includes
+  // `intent` on every tool, and send_feedback itself.
+  refuseUnknownArguments(server);
   // Before any registration, so every tool gains `intent`.
   options.beforeRegistration?.(server);
 

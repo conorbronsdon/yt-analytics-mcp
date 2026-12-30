@@ -16,6 +16,9 @@ Enforced: the "advertises no write tool at all" test in `src/__tests__/annotatio
 **The server can only read `channel==MINE`.**
 Enforced: `YouTubeClient.buildReportUrl` in `src/client.ts` writes `ids=channel==MINE` unconditionally, and the `ReportQuery` interface has no `ids` field, so an override is not expressible. The "cannot be overridden" test in `src/__tests__/client.test.ts` passes a hostile `ids` past the type and asserts the built URL is still MINE. Do not reintroduce `q.ids ?? "channel==MINE"` — a default is not an invariant.
 
+**Unknown arguments are refused.**
+Enforced: `refuseUnknownArguments` in `src/server.ts` makes every tool's schema strict at registration, and `src/__tests__/unknown-arguments.test.ts` calls every tool from a real `tools/list` with a made-up argument, with agent feedback on and off. Register tools with a raw shape for `inputSchema`; a ready-made schema or none is passed through unchanged, and that test then fails.
+
 **No write path in the HTTP client.**
 Enforced by construction: `src/client.ts` issues only `fetch(url, { headers })` with no `method`, so every request is a GET. Unenforced by a test — if you add a `method` option, nothing currently fails. Treat the `YouTubeClient` class comment in `src/client.ts` as the contract.
 

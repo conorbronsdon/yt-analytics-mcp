@@ -40,6 +40,8 @@ Nine tools. Every one is a read. (The opt-in [agent feedback](#agent-feedback-op
 | `yt_playlist_performance` | Playlist starts, views per start, time in playlist, saves — ranked across playlists, or as a daily trend or total for one `playlist_id` | `reports.query` `playlist` |
 | `yt_episode_race` | **Derived.** Several videos re-indexed to days-since-their-own-publish, plus a leaderboard at the oldest age they all share | `reports.query` + publish dates |
 
+Tools refuse arguments they do not declare. A mistyped filter gets an error listing the valid arguments, not an unfiltered answer.
+
 ### Side effects: there are none
 
 By default, none. With the opt-in agent feedback setting on, `send_feedback` and the call log write to a local folder, never to YouTube.

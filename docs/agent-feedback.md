@@ -26,6 +26,7 @@ When enabled:
   characters naming the goal of the call. An empty value is ignored and a
   longer one is truncated, so it can never fail the call. The server removes it
   before the tool runs, so it never changes behaviour or a YouTube request.
+  `send_feedback` accepts an `intent` too, but ignores it and does not log it.
 - **Each call that reaches a tool other than `send_feedback` appends one line to a call
   log:** tool name, intent if given, outcome (`ok`, `tool_error` or `error`)
   and duration. Other arguments and results, including any YouTube Analytics
