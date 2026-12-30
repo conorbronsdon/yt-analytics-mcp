@@ -290,6 +290,26 @@ export const PLAYLIST_METRICS = [
   "estimatedMinutesWatched",
 ] as const;
 
+/**
+ * Metrics the top-videos report can be sorted by: the "Sorting options" row of
+ * its table in Google's Channel Reports reference, less the revenue and YouTube
+ * Premium metrics this server does not offer. Every other core metric can be
+ * returned per video, but is not a documented sort.
+ */
+export const TOP_VIDEO_SORTS = [
+  "views",
+  "estimatedMinutesWatched",
+  "subscribersGained",
+  "subscribersLost",
+] as const;
+
+/** The same row for the top-playlists report. */
+export const TOP_PLAYLIST_SORTS = [
+  "playlistViews",
+  "playlistEstimatedMinutesWatched",
+  "playlistStarts",
+] as const;
+
 export interface TitleResolution {
   titles: Map<string, string>;
   published: Map<string, string>;
@@ -620,8 +640,8 @@ export function createServer(
     {
       title: "Top videos by a metric",
       description:
-        "Rank the channel's videos over a date range by views, watch time, average " +
-        "view duration, or subscribers gained. Use this to find which videos to look " +
+        "Rank the channel's videos over a date range by views, watch time, or " +
+        "subscribers gained or lost. Use this to find which videos to look " +
         "at more closely — the IDs it returns feed yt_audience_retention, " +
         "yt_traffic_sources, and yt_episode_race. max_results is capped at 200 by the " +
         "API. " +
@@ -630,10 +650,13 @@ export function createServer(
         start_date: startDateArg,
         end_date: endDateArg,
         sort_by: z
-          .enum(CORE_METRICS)
+          .enum(TOP_VIDEO_SORTS)
           .optional()
           .default("views")
-          .describe("Metric to rank by, highest first."),
+          .describe(
+            "Metric to rank by, highest first. YouTube sorts this report only by these; other " +
+              "metrics can be returned per video with `metrics`, but not ranked channel-wide.",
+          ),
         metrics: z
           .array(z.enum(CORE_METRICS))
           .optional()
@@ -959,7 +982,7 @@ export function createServer(
               "are not valid on playlist reports and are not offered here.",
           ),
         sort_by: z
-          .enum(PLAYLIST_METRICS)
+          .enum(TOP_PLAYLIST_SORTS)
           .optional()
           .default("playlistViews")
           .describe("Metric to rank playlists by, highest first. Used only when group_by='playlist'."),

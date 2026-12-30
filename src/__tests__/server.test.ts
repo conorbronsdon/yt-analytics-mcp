@@ -447,6 +447,28 @@ describe("yt_top_videos", () => {
     expect(fake.reportCalls[0].sort).toBe("-subscribersGained");
   });
 
+  it.each(["views", "estimatedMinutesWatched", "subscribersGained", "subscribersLost"])(
+    "sorts by %s, which Google documents for this report",
+    async (sort_by) => {
+      await call("yt_top_videos", { ...WINDOW, sort_by, resolve_titles: false });
+      expect(fake.reportCalls[0].sort).toBe(`-${sort_by}`);
+    },
+  );
+
+  it.each([
+    "engagedViews", "averageViewDuration", "averageViewPercentage", "likes", "comments", "shares",
+  ])("refuses undocumented sort %s, names the valid ones, and sends nothing", async (sort_by) => {
+    const res = await call("yt_top_videos", { ...WINDOW, sort_by, resolve_titles: false });
+    expect(res.isError).toBe(true);
+    for (const valid of ["views", "estimatedMinutesWatched", "subscribersGained", "subscribersLost"]) {
+      expect(text(res)).toContain(`"${valid}"`);
+    }
+    expect(fake.reportCalls).toEqual([]);
+    // Still available as a returned metric.
+    const ok = await call("yt_top_videos", { ...WINDOW, metrics: [sort_by], resolve_titles: false });
+    expect(ok.isError).toBeFalsy();
+  });
+
   it("does not duplicate the sort metric when it was already requested", async () => {
     await call("yt_top_videos", {
       ...WINDOW,
@@ -794,6 +816,15 @@ describe("yt_playlist_performance", () => {
     expect(fake.reportCalls[0].dimensions).toBeUndefined();
     expect(fake.reportCalls[0].sort).toBeUndefined();
     expect(fake.reportCalls[0].maxResults).toBeUndefined();
+  });
+
+  it("refuses a playlist sort Google does not document and names the valid ones", async () => {
+    const res = await call("yt_playlist_performance", { ...WINDOW, sort_by: "playlistSaves" });
+    expect(res.isError).toBe(true);
+    for (const valid of ["playlistViews", "playlistEstimatedMinutesWatched", "playlistStarts"]) {
+      expect(text(res)).toContain(`"${valid}"`);
+    }
+    expect(fake.reportCalls).toEqual([]);
   });
 
   it("merges the sort metric in only when ranking playlists", async () => {
