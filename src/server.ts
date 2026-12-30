@@ -440,8 +440,8 @@ export function createServer(
         "public subscriber, view, and video counts. This is the entry point: every " +
         "other tool reports on this channel and only this channel, so start here to " +
         "confirm you are looking at the right account. Costs 1 YouTube Data API " +
-        "quota unit and needs the youtube.readonly scope; with only the analytics " +
-        "scope it reports the scopes it has instead.",
+        "quota unit and needs the youtube.readonly scope; without it, the response " +
+        "says so instead.",
       inputSchema: {},
       annotations: buildAnnotations("Identify the channel behind the credential"),
     },
@@ -478,9 +478,9 @@ export function createServer(
             channelId: null,
             note:
               "Channel identity needs the youtube.readonly scope, which this " +
-              "credential does not have. Every Analytics tool still works — they " +
-              "read channel==MINE, which is resolved by Google from the credential " +
-              "itself. Add the scope if you want titles and channel metadata.",
+              "credential does not have. Google's docs also require that scope for " +
+              "every Analytics report, so the other tools may be refused. Re-mint the " +
+              "credential with yt-analytics.readonly and youtube.readonly.",
           });
         }
         throw err;

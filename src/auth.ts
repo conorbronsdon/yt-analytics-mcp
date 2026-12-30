@@ -73,12 +73,19 @@ export function resolveTokenEndpoint(tokenUri: string | undefined): string {
   return url.href;
 }
 
-/** Read-only access to owner-side YouTube Analytics reports. Required. */
+/**
+ * Read-only access to owner-side YouTube Analytics reports. Required, together
+ * with DATA_SCOPE.
+ */
 export const ANALYTICS_SCOPE = "https://www.googleapis.com/auth/yt-analytics.readonly";
 
 /**
- * Read-only access to the YouTube Data API v3. Optional — only needed to turn
- * video IDs into titles and to read publish dates.
+ * Read-only access to the YouTube Data API v3: titles and publish dates.
+ *
+ * Google's reports.query reference also says every Analytics report "now
+ * require[s] access to" this scope. The scope table on the same page and the
+ * API's discovery document still accept yt-analytics.readonly, so the server
+ * asks for both but does not refuse to send a report when this one is missing.
  */
 export const DATA_SCOPE = "https://www.googleapis.com/auth/youtube.readonly";
 
@@ -167,9 +174,9 @@ export class GoogleAuth {
    * True when the credential can also read the YouTube Data API — which is what
    * turns video IDs into titles and supplies publish dates.
    *
-   * Checked before the call, not after, so a credential that only has the
-   * analytics scope degrades to IDs-only with a note instead of failing the
-   * whole tool on a 403.
+   * Checked before a Data API call, not after, so a credential that only has
+   * the analytics scope gets IDs and a note instead of a failed title lookup.
+   * Analytics reports are not gated on it; see DATA_SCOPE.
    */
   hasDataScope(): boolean {
     return this.scopes.some((s) => DATA_SCOPE_SUPERSETS.includes(s));
@@ -227,7 +234,7 @@ export class GoogleAuth {
         "Token refresh failed (HTTP " +
           response.status +
           "). The refresh token may be revoked or expired — re-mint it with an " +
-          "installed-app OAuth flow for the yt-analytics.readonly scope. " +
+          "installed-app OAuth flow for the yt-analytics.readonly and youtube.readonly scopes. " +
           text.slice(0, 200),
       );
     }

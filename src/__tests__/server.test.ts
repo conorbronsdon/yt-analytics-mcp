@@ -538,7 +538,7 @@ describe("yt_top_videos", () => {
       { columnHeaders: [{ name: "video" }, { name: "views" }], rows: [["9QQA4TZvEKU", 437]] },
     ];
     const out = parse(await call("yt_top_videos", { ...WINDOW }, fake, false));
-    // The analytics report still succeeded — a missing optional scope must not
+    // The analytics report still succeeded — a missing title scope must not
     // take the whole tool down.
     expect(fake.videoCalls).toEqual([]);
     expect(out.videos[0].videoId).toBe("9QQA4TZvEKU");
@@ -1043,7 +1043,7 @@ describe("yt_channel_info", () => {
     fake.channelError = new ScopeError("/youtube/v3/channels", "youtube.readonly");
     const res = await call("yt_channel_info", {});
     expect(res.isError).toBeFalsy();
-    expect(parse(res).note).toMatch(/youtube\.readonly/);
+    expect(parse(res).note).toMatch(/require that scope for every Analytics report/);
   });
 
   it("must-still-fire: a non-scope failure is still reported as an error", async () => {

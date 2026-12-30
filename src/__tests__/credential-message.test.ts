@@ -25,8 +25,8 @@ describe("CredentialMissingError message", () => {
       `YouTube OAuth credential at ${p} is not usable. It must be a JSON file with ` +
         "client_id, client_secret and refresh_token, such as google-auth's " +
         "Credentials.to_json() output. Mint one by running an installed-app OAuth flow " +
-        "for the https://www.googleapis.com/auth/yt-analytics.readonly scope (add " +
-        "youtube.readonly if you want video titles resolved) — see the README. " +
+        "for the https://www.googleapis.com/auth/yt-analytics.readonly and " +
+        "https://www.googleapis.com/auth/youtube.readonly scopes — see the README. " +
         "Set YT_ANALYTICS_CREDENTIALS_PATH to use a different location.",
     );
   });

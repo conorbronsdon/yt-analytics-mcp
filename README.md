@@ -73,9 +73,11 @@ The file is JSON with at least `client_id`, `client_secret`, and `refresh_token`
 | Scope | Needed for |
 |---|---|
 | `https://www.googleapis.com/auth/yt-analytics.readonly` | **Required.** Every Analytics report. |
-| `https://www.googleapis.com/auth/youtube.readonly` | Optional. Video titles, channel metadata, and publish dates — so `yt_channel_info` and `yt_episode_race` need it, and title resolution elsewhere degrades gracefully without it. |
+| `https://www.googleapis.com/auth/youtube.readonly` | **Required.** Google's [`reports.query` reference](https://developers.google.com/youtube/analytics/reference/reports/query) says every Analytics report needs it. Also used for video titles, channel metadata, and publish dates. |
 
-`yt-analytics-monetary.readonly` is accepted in place of the first; `youtube` and `youtube.force-ssl` are accepted in place of the second. Without the optional scope the server still starts and every Analytics tool still works — you get bare video IDs and a note explaining why, not a failure.
+`yt-analytics-monetary.readonly` is accepted in place of the first; `youtube` and `youtube.force-ssl` are accepted in place of the second.
+
+If you minted a credential with only `yt-analytics.readonly`, mint it again with both. The server still starts and sends reports with that credential, but Google may refuse them. Titles come back as bare video IDs, and `yt_channel_info` and `yt_episode_race` cannot do their job.
 
 ### Minting the credential
 
@@ -90,7 +92,7 @@ The file is JSON with at least `client_id`, `client_secret`, and `refresh_token`
 
    SCOPES = [
        "https://www.googleapis.com/auth/yt-analytics.readonly",
-       "https://www.googleapis.com/auth/youtube.readonly",  # optional, see Scopes
+       "https://www.googleapis.com/auth/youtube.readonly",
    ]
    creds = InstalledAppFlow.from_client_secrets_file(
        "client_secret.json", SCOPES
@@ -197,7 +199,7 @@ Nothing else fills this slot well, which is why this exists — but be precise a
 | Google Analytics 4 | [googleanalytics/google-analytics-mcp](https://github.com/googleanalytics/google-analytics-mcp) — Google's own, read-only |
 | BigQuery | [googleapis/mcp-toolbox](https://github.com/googleapis/mcp-toolbox) — Google's own |
 
-These are separate credential families, not one login. Workspace authenticates with `gws auth login`, Search Console with a `webmasters` OAuth credential, GA4 with Application Default Credentials scoped `analytics.readonly`, and this one with a `yt-analytics.readonly` OAuth credential. Nothing here shares a token with anything else.
+These are separate credential families, not one login. Workspace authenticates with `gws auth login`, Search Console with a `webmasters` OAuth credential, GA4 with Application Default Credentials scoped `analytics.readonly`, and this one with a `yt-analytics.readonly` and `youtube.readonly` OAuth credential. Nothing here shares a token with anything else.
 
 ## Agent feedback (opt-in)
 

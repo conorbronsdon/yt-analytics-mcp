@@ -8,6 +8,7 @@ import {
   PermissionError,
   QuotaError,
   RateLimitError,
+  ReportScopeError,
   ScopeError,
   UnclearForbiddenError,
   UnsupportedQueryError,
@@ -16,10 +17,10 @@ import {
 } from "../errors.js";
 
 /** A GoogleAuth stand-in. Scope answers are the only behaviour that matters. */
-function fakeAuth(opts: { data?: boolean } = {}): GoogleAuth {
+function fakeAuth(opts: { data?: boolean; analytics?: boolean } = {}): GoogleAuth {
   return {
     getAccessToken: async () => "tok",
-    hasAnalyticsScope: () => true,
+    hasAnalyticsScope: () => opts.analytics ?? true,
     hasDataScope: () => opts.data ?? true,
     scopes: [],
   } as unknown as GoogleAuth;
@@ -216,13 +217,13 @@ describe("error mapping", () => {
     respondWith(
       googleError(403, "Request had insufficient authentication scopes.", "insufficientPermissions"),
     );
-    await expect(run()).rejects.toBeInstanceOf(ScopeError);
+    await expect(run()).rejects.toBeInstanceOf(ReportScopeError);
 
     respondWith(googleError(403, "Forbidden", "forbidden"));
     await expect(run()).rejects.toBeInstanceOf(PermissionError);
   });
 
-  it("a Data API scope 403 names youtube.readonly, an Analytics one names yt-analytics.readonly", async () => {
+  it("a Data API scope 403 names youtube.readonly, an Analytics one names both", async () => {
     // The client's up-front Data-scope check trusts the scopes recorded in the
     // credential file. When that list is stale, Google's own 403 is what
     // arrives, and the fix it names has to match the endpoint that refused.
@@ -236,9 +237,21 @@ describe("error mapping", () => {
     await expect(client.myChannel()).rejects.toThrow(
       "This tool needs the https://www.googleapis.com/auth/youtube.readonly OAuth scope",
     );
-    // Must-fail leg: the Analytics endpoint still names the analytics scope,
-    // and a Data API refusal never does.
-    await expect(run()).rejects.toThrow("This tool needs the yt-analytics.readonly OAuth scope");
+    // Reports need both scopes; the message says which the credential lacks.
+    const query = { startDate: "2026-07-06", endDate: "2026-08-05", metrics: ["views"] };
+    const lead =
+      "Google refused this report because the credential lacks an OAuth scope it needs. YouTube " +
+      "Analytics reports need both yt-analytics.readonly and youtube.readonly. ";
+    await expect(run()).rejects.toThrow(
+      `${lead}The saved credential lists both, so its scope list may be out of date. `,
+    );
+    await expect(new YouTubeClient(fakeAuth({ data: false })).report(query)).rejects.toThrow(
+      `${lead}The saved credential does not list youtube.readonly. Re-run`,
+    );
+    await expect(new YouTubeClient(fakeAuth({ analytics: false })).report(query)).rejects.toThrow(
+      `${lead}The saved credential does not list yt-analytics.readonly. Re-run`,
+    );
+    // Must-fail leg: a Data API refusal never names the analytics scope.
     await expect(client.listVideos(["a"])).rejects.not.toThrow(/yt-analytics\.readonly/);
   });
 
@@ -317,7 +330,7 @@ describe("error mapping", () => {
     // for every 403 would pass the first assertion in the previous test.
     respondWith(googleError(403, "Forbidden", "forbidden"));
     await expect(run()).rejects.not.toBeInstanceOf(QuotaError);
-    await expect(run()).rejects.not.toBeInstanceOf(ScopeError);
+    await expect(run()).rejects.not.toBeInstanceOf(ReportScopeError);
   });
 
   it("400 'query is not supported' gets the diagnostic, other 400s do not", async () => {

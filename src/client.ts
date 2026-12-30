@@ -7,6 +7,7 @@ import {
   PermissionError,
   QuotaError,
   RateLimitError,
+  ReportScopeError,
   ScopeError,
   UnclearForbiddenError,
   UnsupportedQueryError,
@@ -129,11 +130,13 @@ export class YouTubeClient {
         // Name the scope the endpoint that refused actually needs. The scope
         // check in listVideos/myChannel trusts the `scopes` recorded in the
         // credential file; if that list is stale, Google's 403 comes from a
-        // Data API endpoint and the fix is youtube.readonly, not analytics.
-        throw new ScopeError(
-          endpoint,
-          url.href.startsWith(DATA_BASE) ? DATA_SCOPE : "yt-analytics.readonly",
-        );
+        // Data API endpoint and the fix is youtube.readonly alone. Reports need
+        // both scopes, so say which of them the credential does not list.
+        if (url.href.startsWith(DATA_BASE)) throw new ScopeError(endpoint, DATA_SCOPE);
+        throw new ReportScopeError(endpoint, [
+          ...(this.auth.hasAnalyticsScope() ? [] : ["yt-analytics.readonly"]),
+          ...(this.auth.hasDataScope() ? [] : ["youtube.readonly"]),
+        ]);
       }
       // Only the Analytics API's plain `forbidden` means the account does not own
       // the channel. The Data API uses the same word for unrelated refusals.
