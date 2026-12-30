@@ -9,6 +9,7 @@ import {
   QuotaError,
   RateLimitError,
   ScopeError,
+  UnclearForbiddenError,
   UnsupportedQueryError,
   YouTubeAPIError,
   parseGoogleError,
@@ -280,6 +281,35 @@ describe("error mapping", () => {
       respondWith(googleError(403, "Forbidden", "forbidden"));
       await expect(run()).rejects.toBeInstanceOf(PermissionError);
     });
+  });
+
+  it("a 403 per-minute limit says retry soon; a 403 daily limit is a quota error", async () => {
+    const perMinute = "Quota exceeded for quota metric 'Queries' and limit 'Queries per minute'";
+    respondWith(googleError(403, perMinute, "rateLimitExceeded"));
+    await expect(run()).rejects.toBeInstanceOf(RateLimitError);
+    respondWith(googleError(403, "User Rate Limit Exceeded", "userRateLimitExceeded"));
+    await expect(run()).rejects.toBeInstanceOf(RateLimitError);
+    respondWith(googleError(403, "Quota exceeded for limit 'Queries per day'", "rateLimitExceeded"));
+    await expect(run()).rejects.toBeInstanceOf(QuotaError);
+    respondWith(googleError(403, "Daily Limit Exceeded", "dailyLimitExceeded"));
+    await expect(run()).rejects.toBeInstanceOf(QuotaError);
+  });
+
+  it("an unrecognised 403 says the cause is unclear and passes on what Google said", async () => {
+    const lead =
+      "Google refused this request, and its response does not match a cause this server " +
+      "recognises (API not enabled, missing scope, quota, or channel ownership). Google said: ";
+    respondWith(googleError(403, "Insufficient permission to access this report.", "somethingNew"));
+    await expect(run()).rejects.toThrow(
+      `${lead}Insufficient permission to access this report. [reason: somethingNew]`,
+    );
+    respondWith(raw("<html>blocked</html>", 403));
+    await expect(run()).rejects.toThrow(`${lead}(no message)`);
+    // `forbidden` from the Data API is not about channel ownership.
+    respondWith(googleError(403, "Forbidden", "forbidden"));
+    await expect(new YouTubeClient(fakeAuth()).listVideos(["a"])).rejects.toBeInstanceOf(
+      UnclearForbiddenError,
+    );
   });
 
   it("must-fail leg: a plain 403 is NOT reported as a quota or scope problem", async () => {

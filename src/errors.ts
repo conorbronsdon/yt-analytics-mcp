@@ -112,6 +112,21 @@ export class PermissionError extends YouTubeAPIError {
   }
 }
 
+/** A 403 whose body matches none of the known causes. Reports it, never guesses. */
+export class UnclearForbiddenError extends YouTubeAPIError {
+  constructor(endpoint: string, message: string, reason: string) {
+    super(
+      403,
+      "Google refused this request, and its response does not match a cause this server " +
+        "recognises (API not enabled, missing scope, quota, or channel ownership). " +
+        `Google said: ${message || "(no message)"}` +
+        (reason ? ` [reason: ${reason}]` : ""),
+      endpoint,
+    );
+    this.name = "UnclearForbiddenError";
+  }
+}
+
 export class RateLimitError extends YouTubeAPIError {
   constructor(endpoint: string) {
     super(

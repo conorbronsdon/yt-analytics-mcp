@@ -8,6 +8,7 @@ import {
   QuotaError,
   RateLimitError,
   ScopeError,
+  UnclearForbiddenError,
   UnsupportedQueryError,
   YouTubeAPIError,
   parseGoogleError,
@@ -99,7 +100,8 @@ export class YouTubeClient {
       // Four very different problems share this status, and the fix differs for
       // each: a disabled API needs enabling, a missing scope needs a re-mint, an
       // exhausted quota needs a wait, and a non-owner channel needs a different
-      // Google account. The error body is the only thing that tells them apart.
+      // Google account. The error body is the only thing that tells them apart,
+      // and a body that matches none of them is reported as unclear.
       if (reason === "accessNotConfigured" || /"SERVICE_DISABLED"/.test(body)) {
         const isDataApi = url.href.startsWith(DATA_BASE);
         throw new ApiDisabledError(
@@ -111,11 +113,16 @@ export class YouTubeClient {
             : "",
         );
       }
-      if (/quota/i.test(reason) || /quota/i.test(message)) {
+      // Per-minute limits can arrive as a 403 whose message also says "quota".
+      // Those clear in a minute; a daily quota does not.
+      if (/^(user)?rateLimitExceeded$/i.test(reason) && !/per day/i.test(message)) {
+        throw new RateLimitError(endpoint);
+      }
+      if (/quota|dailyLimitExceeded/i.test(reason) || /quota/i.test(message)) {
         throw new QuotaError(endpoint);
       }
       if (
-        /insufficient/i.test(message) ||
+        /insufficient authentication scopes/i.test(message) ||
         /ACCESS_TOKEN_SCOPE_INSUFFICIENT/i.test(body) ||
         /insufficientPermissions/i.test(reason)
       ) {
@@ -128,7 +135,12 @@ export class YouTubeClient {
           url.href.startsWith(DATA_BASE) ? DATA_SCOPE : "yt-analytics.readonly",
         );
       }
-      throw new PermissionError(endpoint);
+      // Only the Analytics API's plain `forbidden` means the account does not own
+      // the channel. The Data API uses the same word for unrelated refusals.
+      if (reason === "forbidden" && !url.href.startsWith(DATA_BASE)) {
+        throw new PermissionError(endpoint);
+      }
+      throw new UnclearForbiddenError(endpoint, message, reason);
     }
     if (response.status === 400) {
       if (/query is not supported/i.test(message)) {
