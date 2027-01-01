@@ -302,6 +302,9 @@ describe("error mapping", () => {
     await expect(run()).rejects.toBeInstanceOf(RateLimitError);
     respondWith(googleError(403, "User Rate Limit Exceeded", "userRateLimitExceeded"));
     await expect(run()).rejects.toBeInstanceOf(RateLimitError);
+    // The message keeps the status Google sent.
+    respondWith(googleError(403, perMinute, "rateLimitExceeded"));
+    await expect(run()).rejects.toMatchObject({ statusCode: 403 });
     respondWith(googleError(403, "Quota exceeded for limit 'Queries per day'", "rateLimitExceeded"));
     await expect(run()).rejects.toBeInstanceOf(QuotaError);
     respondWith(googleError(403, "Daily Limit Exceeded", "dailyLimitExceeded"));

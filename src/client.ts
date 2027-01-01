@@ -117,7 +117,7 @@ export class YouTubeClient {
       // Per-minute limits can arrive as a 403 whose message also says "quota".
       // Those clear in a minute; a daily quota does not.
       if (/^(user)?rateLimitExceeded$/i.test(reason) && !/per day/i.test(message)) {
-        throw new RateLimitError(endpoint);
+        throw new RateLimitError(endpoint, 403);
       }
       if (/quota|dailyLimitExceeded/i.test(reason) || /quota/i.test(message)) {
         throw new QuotaError(endpoint);

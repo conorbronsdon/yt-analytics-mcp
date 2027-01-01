@@ -145,9 +145,10 @@ export class UnclearForbiddenError extends YouTubeAPIError {
 }
 
 export class RateLimitError extends YouTubeAPIError {
-  constructor(endpoint: string) {
+  /** Google sends per-minute limits as 429 or as 403. */
+  constructor(endpoint: string, statusCode = 429) {
     super(
-      429,
+      statusCode,
       "Rate limited by Google. Wait a moment and retry, or narrow the date range / " +
         "lower max_results.",
       endpoint,
