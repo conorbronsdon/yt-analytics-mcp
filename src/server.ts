@@ -1281,7 +1281,8 @@ export function createServer(
           "date, so index 0 is publish day (Pacific time, as in every YouTube report). " +
           "Curves stop at dataThrough; ageDays runs to asOfDate. When asOfDate is within " +
           "the last few days, dataThrough is the last day the channel had any activity, " +
-          "because YouTube can return unprocessed days as 0. cumulative[n] is the running sum of " +
+          "because YouTube can return unprocessed days as 0. That day may still be partial, so " +
+          "pass an asOfDate at least 4 days back before calling a close race. cumulative[n] is the running sum of " +
           "daily[0..n]. leaderboard ranks every video at " +
           `day ${comparableAtDay ?? "n/a"} — the oldest age all of them have reached.`,
         // Named explicitly so nothing this server calculated can be mistaken for

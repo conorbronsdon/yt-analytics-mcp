@@ -46,7 +46,7 @@ async function main() {
     if (!auth.hasAnalyticsScope()) {
       console.error(
         `Warning: the credential at ${credPath} does not carry ${ANALYTICS_SCOPE}. ` +
-          "Analytics tools will fail. Re-mint with that scope.",
+          "Analytics tools will fail. Re-mint with both scopes.",
       );
     }
     if (!auth.hasDataScope()) {
