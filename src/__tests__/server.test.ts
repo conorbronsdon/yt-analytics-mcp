@@ -1154,6 +1154,20 @@ describe("yt_episode_race", () => {
     });
   });
 
+  it("leaves out a video with no rows instead of racing it at zero", async () => {
+    withPublishDates();
+    fake.reportResponses = [dayRows("2026-08-01", []), dayRows("2026-07-01", [90, 50])];
+    const out = parse(
+      await call("yt_episode_race", { video_ids: IDS, window_days: 2, as_of_date: "2026-08-02" }),
+    );
+    expect(out.videos[0].note).toMatch(/^YouTube returned no rows\./);
+    expect(out.videos[0].daily).toBeUndefined();
+    expect(out.videos[0].total).toBeUndefined();
+    expect(out.leaderboard).toEqual([
+      { videoId: "PJ-3hXAUotI", title: "Older one", value: 140 },
+    ]);
+  });
+
   it("queries each video from its own publish date, never a shared window", async () => {
     withPublishDates();
     fake.reportResponses = [

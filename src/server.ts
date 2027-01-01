@@ -118,6 +118,11 @@ export function settledThrough(now: Date = new Date()): string {
   return addDays(pacificDate(now), -4);
 }
 
+const NO_ROWS_NOTE =
+  "YouTube returned no rows. That means no reportable data, not a measured zero: the " +
+  "window may be too recent, may predate the content, or may have too little traffic " +
+  "for YouTube to report.";
+
 /**
  * Caveats a caller needs before reading a report's gaps as zeros.
  *
@@ -139,11 +144,7 @@ export function dataNotes(
     );
   }
   if (rowCount === 0) {
-    notes.push(
-      "YouTube returned no rows. That means no reportable data, not a measured zero: the " +
-        "window may be too recent, may predate the content, or may have too little traffic " +
-        "for YouTube to report.",
-    );
+    notes.push(NO_ROWS_NOTE);
   }
   return notes.length ? notes : undefined;
 }
@@ -1126,7 +1127,7 @@ export function createServer(
           .describe(
             "Treat this date as 'today', YYYY-MM-DD. Defaults to yesterday (UTC). If " +
               "YouTube has not processed data up to it yet, curves stop at the last " +
-              "processed day, returned as dataThrough. Pass a date at least 4 days back " +
+              "day with channel activity, returned as dataThrough. Pass a date at least 4 days back " +
               "for a reproducible comparison.",
           ),
       },
@@ -1200,7 +1201,7 @@ export function createServer(
             publishedAt,
             ageDays,
             note:
-              `Published after ${dataThrough}, the last day YouTube has processed. Its views ` +
+              `Published after ${dataThrough}, the last day with data for the channel. Its views ` +
               "are not available yet; this is not zero views.",
           });
           continue;
@@ -1221,6 +1222,17 @@ export function createServer(
           day: String(r.day),
           value: Number(r[metric] ?? 0),
         }));
+        // alignToAge would turn an empty report into a curve of zeros.
+        if (points.length === 0) {
+          videos.push({
+            videoId: id,
+            title: meta.titles.get(id),
+            publishedAt,
+            ageDays,
+            note: NO_ROWS_NOTE,
+          });
+          continue;
+        }
         const series = alignToAge(points, publishDate, length);
         videos.push({
           videoId: id,
@@ -1267,8 +1279,9 @@ export function createServer(
         howToRead:
           "daily[n] is the API's own value for the nth day after that video's publish " +
           "date, so index 0 is publish day (Pacific time, as in every YouTube report). " +
-          "Curves stop at dataThrough, the last day with processed data; ageDays runs to " +
-          "asOfDate. cumulative[n] is the running sum of " +
+          "Curves stop at dataThrough; ageDays runs to asOfDate. When asOfDate is within " +
+          "the last few days, dataThrough is the last day the channel had any activity, " +
+          "because YouTube can return unprocessed days as 0. cumulative[n] is the running sum of " +
           "daily[0..n]. leaderboard ranks every video at " +
           `day ${comparableAtDay ?? "n/a"} — the oldest age all of them have reached.`,
         // Named explicitly so nothing this server calculated can be mistaken for
