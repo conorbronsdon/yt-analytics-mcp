@@ -3,7 +3,7 @@ import {
   addDays,
   alignToAge,
   daysBetween,
-  isoDate,
+  pacificDate,
   round,
   stripNulls,
   toObjects,
@@ -133,8 +133,14 @@ describe("date arithmetic", () => {
     expect(addDays("2026-07-06", 0)).toBe("2026-07-06");
   });
 
-  it("takes the date half of an ISO timestamp", () => {
-    expect(isoDate("2026-07-06T16:00:23Z")).toBe("2026-07-06");
+  it("gives the Pacific calendar date of an instant, in PDT and PST", () => {
+    expect(pacificDate("2026-07-06T16:00:23Z")).toBe("2026-07-06");
+    // PDT is UTC-7: 06:59Z is still the previous evening, 07:00Z is midnight.
+    expect(pacificDate("2026-07-06T06:59:59Z")).toBe("2026-07-05");
+    expect(pacificDate("2026-07-06T07:00:00Z")).toBe("2026-07-06");
+    // PST is UTC-8.
+    expect(pacificDate("2026-01-01T07:59:59Z")).toBe("2025-12-31");
+    expect(pacificDate("2026-01-01T08:00:00Z")).toBe("2026-01-01");
   });
 });
 

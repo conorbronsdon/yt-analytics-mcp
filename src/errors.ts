@@ -28,7 +28,7 @@ export class AuthError extends YouTubeAPIError {
         "Google rejected the credential. The OAuth token at " +
           "~/.config/gws/youtube_credentials.json may be revoked, expired, or for the " +
           "wrong Google account. Re-mint it with an installed-app OAuth flow requesting " +
-          "the yt-analytics.readonly scope — see the README.",
+          "the yt-analytics.readonly and youtube.readonly scopes — see the README.",
       endpoint,
     );
     this.name = "AuthError";
@@ -45,6 +45,23 @@ export class TokenUriRefusedError extends AuthError {
     super(label, detail);
     this.message = `Credential refused at ${label}: ${detail}`;
     this.name = "TokenUriRefusedError";
+  }
+}
+
+/** Google refused an Analytics report for want of a scope. Its docs ask for both. */
+export class ReportScopeError extends YouTubeAPIError {
+  constructor(endpoint: string, missing: string[]) {
+    super(
+      403,
+      "Google refused this report because the credential lacks an OAuth scope it needs. " +
+        "YouTube Analytics reports need both yt-analytics.readonly and youtube.readonly. " +
+        (missing.length
+          ? `The saved credential does not list ${missing.join(" or ")}. `
+          : "The saved credential lists both, so its scope list may be out of date. ") +
+        "Re-run the OAuth consent flow requesting both scopes — see the README.",
+      endpoint,
+    );
+    this.name = "ReportScopeError";
   }
 }
 
@@ -76,6 +93,28 @@ export class QuotaError extends YouTubeAPIError {
   }
 }
 
+/**
+ * The Google Cloud project behind the OAuth client has not enabled this API.
+ *
+ * A setup problem, not an ownership one, although both arrive as a 403.
+ * Google's own message is kept because it carries the project number and the
+ * console link that enables the API.
+ */
+export class ApiDisabledError extends YouTubeAPIError {
+  constructor(endpoint: string, api: string, detail: string, workaround = "") {
+    super(
+      403,
+      `The ${api} is not enabled in the Google Cloud project that owns this OAuth ` +
+        "client. Enable it in the Google Cloud console, wait a few minutes, and retry. " +
+        "The credential does not need to be re-minted." +
+        workaround +
+        (detail ? ` Google said: ${detail}` : ""),
+      endpoint,
+    );
+    this.name = "ApiDisabledError";
+  }
+}
+
 export class PermissionError extends YouTubeAPIError {
   constructor(endpoint: string) {
     super(
@@ -90,10 +129,26 @@ export class PermissionError extends YouTubeAPIError {
   }
 }
 
-export class RateLimitError extends YouTubeAPIError {
-  constructor(endpoint: string) {
+/** A 403 whose body matches none of the known causes. Reports it, never guesses. */
+export class UnclearForbiddenError extends YouTubeAPIError {
+  constructor(endpoint: string, message: string, reason: string) {
     super(
-      429,
+      403,
+      "Google refused this request, and its response does not match a cause this server " +
+        "recognises (API not enabled, missing scope, quota, or channel ownership). " +
+        `Google said: ${message || "(no message)"}` +
+        (reason ? ` [reason: ${reason}]` : ""),
+      endpoint,
+    );
+    this.name = "UnclearForbiddenError";
+  }
+}
+
+export class RateLimitError extends YouTubeAPIError {
+  /** Google sends per-minute limits as 429 or as 403. */
+  constructor(endpoint: string, statusCode = 429) {
+    super(
+      statusCode,
       "Rate limited by Google. Wait a moment and retry, or narrow the date range / " +
         "lower max_results.",
       endpoint,
@@ -154,8 +209,8 @@ export class CredentialMissingError extends Error {
         ? `YouTube OAuth credential at ${path} is not usable. ${CREDENTIAL_FORMAT_HINT} `
         : `YouTube OAuth credential not found at ${path}. `) +
         "Mint one by running an installed-app OAuth flow for the " +
-        "https://www.googleapis.com/auth/yt-analytics.readonly scope (add " +
-        "youtube.readonly if you want video titles resolved) — see the README. " +
+        "https://www.googleapis.com/auth/yt-analytics.readonly and " +
+        "https://www.googleapis.com/auth/youtube.readonly scopes — see the README. " +
         "Set YT_ANALYTICS_CREDENTIALS_PATH to use a different location.",
     );
     this.name = "CredentialMissingError";

@@ -52,7 +52,12 @@ await run("yt_channel_overview", { ...W, group_by: "day", metrics: ["views"] });
 await run("yt_traffic_sources", { ...W });
 const top = await run("yt_top_videos", { ...W, max_results: 3 });
 await run("yt_geography", { ...W, max_results: 3 });
-await run("yt_playlist_performance", { ...W, max_results: 3 });
+const playlists = await run("yt_playlist_performance", { ...W, max_results: 3 });
+const playlistId = playlists?.rows?.[0]?.playlist;
+if (playlistId) {
+  await run("yt_playlist_performance", { ...W, group_by: "day", playlist_id: playlistId });
+  await run("yt_playlist_performance", { ...W, group_by: "none", playlist_id: playlistId });
+}
 
 const ids = (top?.videos ?? []).map((v) => v.videoId).filter(Boolean);
 if (ids.length) {

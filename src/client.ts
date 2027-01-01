@@ -1,12 +1,15 @@
 import type { GoogleAuth } from "./auth.js";
 import { DATA_SCOPE } from "./auth.js";
 import {
+  ApiDisabledError,
   AuthError,
   BadRequestError,
   PermissionError,
   QuotaError,
   RateLimitError,
+  ReportScopeError,
   ScopeError,
+  UnclearForbiddenError,
   UnsupportedQueryError,
   YouTubeAPIError,
   parseGoogleError,
@@ -95,28 +98,52 @@ export class YouTubeClient {
       throw new RateLimitError(endpoint);
     }
     if (response.status === 403) {
-      // Three very different problems share this status, and the fix differs for
-      // each: a missing scope needs a re-mint, an exhausted quota needs a wait,
-      // and a non-owner channel needs a different Google account. `reason` and
-      // the message text are the only things that tell them apart.
-      if (/quota/i.test(reason) || /quota/i.test(message)) {
+      // Four very different problems share this status, and the fix differs for
+      // each: a disabled API needs enabling, a missing scope needs a re-mint, an
+      // exhausted quota needs a wait, and a non-owner channel needs a different
+      // Google account. The error body is the only thing that tells them apart,
+      // and a body that matches none of them is reported as unclear.
+      if (reason === "accessNotConfigured" || /"SERVICE_DISABLED"/.test(body)) {
+        const isDataApi = url.href.startsWith(DATA_BASE);
+        throw new ApiDisabledError(
+          endpoint,
+          isDataApi ? "YouTube Data API v3" : "YouTube Analytics API",
+          message,
+          isDataApi
+            ? " Until then, tools that take resolve_titles still work with resolve_titles=false."
+            : "",
+        );
+      }
+      // Per-minute limits can arrive as a 403 whose message also says "quota".
+      // Those clear in a minute; a daily quota does not.
+      if (/^(user)?rateLimitExceeded$/i.test(reason) && !/per day/i.test(message)) {
+        throw new RateLimitError(endpoint, 403);
+      }
+      if (/quota|dailyLimitExceeded/i.test(reason) || /quota/i.test(message)) {
         throw new QuotaError(endpoint);
       }
       if (
-        /insufficient/i.test(message) ||
+        /insufficient authentication scopes/i.test(message) ||
         /ACCESS_TOKEN_SCOPE_INSUFFICIENT/i.test(body) ||
         /insufficientPermissions/i.test(reason)
       ) {
         // Name the scope the endpoint that refused actually needs. The scope
         // check in listVideos/myChannel trusts the `scopes` recorded in the
         // credential file; if that list is stale, Google's 403 comes from a
-        // Data API endpoint and the fix is youtube.readonly, not analytics.
-        throw new ScopeError(
-          endpoint,
-          url.href.startsWith(DATA_BASE) ? DATA_SCOPE : "yt-analytics.readonly",
-        );
+        // Data API endpoint and the fix is youtube.readonly alone. Reports need
+        // both scopes, so say which of them the credential does not list.
+        if (url.href.startsWith(DATA_BASE)) throw new ScopeError(endpoint, DATA_SCOPE);
+        throw new ReportScopeError(endpoint, [
+          ...(this.auth.hasAnalyticsScope() ? [] : ["yt-analytics.readonly"]),
+          ...(this.auth.hasDataScope() ? [] : ["youtube.readonly"]),
+        ]);
       }
-      throw new PermissionError(endpoint);
+      // Only the Analytics API's plain `forbidden` means the account does not own
+      // the channel. The Data API uses the same word for unrelated refusals.
+      if (reason === "forbidden" && !url.href.startsWith(DATA_BASE)) {
+        throw new PermissionError(endpoint);
+      }
+      throw new UnclearForbiddenError(endpoint, message, reason);
     }
     if (response.status === 400) {
       if (/query is not supported/i.test(message)) {

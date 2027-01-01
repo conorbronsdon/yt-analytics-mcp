@@ -40,19 +40,20 @@ async function main() {
     );
     console.error(
       `Mint one with an installed-app OAuth flow for ${ANALYTICS_SCOPE} ` +
-        `(add ${DATA_SCOPE} for video titles) — see the README.`,
+        `and ${DATA_SCOPE} — see the README.`,
     );
   } else {
     if (!auth.hasAnalyticsScope()) {
       console.error(
         `Warning: the credential at ${credPath} does not carry ${ANALYTICS_SCOPE}. ` +
-          "Analytics tools will fail. Re-mint with that scope.",
+          "Analytics tools will fail. Re-mint with both scopes.",
       );
     }
     if (!auth.hasDataScope()) {
       console.error(
-        `Note: the credential lacks ${DATA_SCOPE}. Analytics tools work; video ` +
-          "titles are not resolved and yt_episode_race cannot run (it needs publish dates).",
+        `Warning: the credential at ${credPath} does not carry ${DATA_SCOPE}. ` +
+          "Google's docs require it for every Analytics report, so reports may be refused. " +
+          "Video titles are not resolved and yt_episode_race cannot run. Re-mint with both scopes.",
       );
     }
   }

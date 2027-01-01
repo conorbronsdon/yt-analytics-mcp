@@ -19,5 +19,5 @@ only in Studio. See the Limitations section of the README before filing. -->
 
 - yt-analytics-mcp version:
 - MCP client (Claude Code, Claude Desktop, other):
-- Scopes on your credential (`yt-analytics.readonly` only, or with `youtube.readonly`):
+- Scopes on your credential (both `yt-analytics.readonly` and `youtube.readonly` are required):
 - OAuth consent screen publishing status (Testing or In production):
